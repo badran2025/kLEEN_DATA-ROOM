@@ -20,7 +20,7 @@ import {
   Info,
   Calendar,
 } from "lucide-react";
-import type { GroupDto, ProjectDto } from "@/lib/types";
+import type { GroupDto, ProjectDto, UserDto } from "@/lib/types";
 import { formatDateShort } from "@/lib/format";
 
 interface MemberRow {
@@ -55,10 +55,12 @@ const INVITATION_LANGUAGES = [
 
 export function ParticipantsView({
   project,
+  currentUser,
   onNavigateTab,
   onRefreshSession,
 }: {
   project: ProjectDto;
+  currentUser?: UserDto;
   onNavigateTab: (tab: string) => void;
   onRefreshSession: () => void;
 }) {
@@ -99,7 +101,7 @@ export function ParticipantsView({
   const [invAllowedIps, setInvAllowedIps] = useState("");
   const [generatedInvites, setGeneratedInvites] = useState<Array<{ email: string; fullName: string; inviteToken: string }>>([]);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
-  const [availableTerms, setAvailableTerms] = useState<Array<{ id: string; title: string; assignedGroupIds: string; enabled: boolean }>>([]);
+  const [availableTerms, setAvailableTerms] = useState<Array<{ id: string; title: string; assignedGroupIds: string; enabled: boolean; content?: string }>>([]);
   const [selectedTermsIds, setSelectedTermsIds] = useState<string[]>([]);
 
   // Create Group wizard state
@@ -425,6 +427,33 @@ export function ParticipantsView({
               />
             </label>
           </div>
+          <div className="flex items-center justify-between border-t border-[var(--apple-border)] pt-4">
+            <button
+              type="button"
+              onClick={async () => {
+                if (currentUser?.id === activeUserDetail.userId) {
+                  if (!confirm("تحذير: أنت تقوم بحذف حسابك الإداري الحالي! ستفقد الوصول لغرفة البيانات. هل أنت متأكد؟\nWarning: You are removing your own account! You will lose access to this data room. Continue?")) return;
+                } else {
+                  if (!confirm(`هل أنت متأكد من حذف ${activeUserDetail.email}؟\nAre you sure you want to remove ${activeUserDetail.email}?`)) return;
+                }
+                await fetch("/api/participants", {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    targetType: "participant",
+                    participantId: activeUserDetail.id,
+                    action: "delete",
+                  }),
+                });
+                setActiveUserDetail(null);
+                await loadParticipants();
+                showToast(`Removed ${activeUserDetail.email}`);
+              }}
+              className="rounded-xl border border-red-500/30 px-3.5 py-2 font-medium text-red-500 hover:bg-red-500/10"
+            >
+              Remove participant from data room
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -735,47 +764,51 @@ export function ParticipantsView({
                               >
                                 <Copy className="h-3 w-3" /> Copy invite
                               </button>
-                              {!g.isDefaultAdmin && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={async () => {
-                                      await fetch("/api/participants", {
-                                        method: "PATCH",
-                                        headers: { "Content-Type": "application/json" },
-                                        body: JSON.stringify({
-                                          targetType: "participant",
-                                          participantId: m.id,
-                                          action: m.accessEnabled ? "deactivate" : "activate",
-                                        }),
-                                      });
-                                      await loadParticipants();
-                                    }}
-                                    className="rounded-lg border border-[var(--apple-border)] px-2 py-1 text-[10px] hover:bg-[var(--apple-bg)]"
-                                  >
-                                    {m.accessEnabled ? "Disable" : "Enable"}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={async () => {
-                                      await fetch("/api/participants", {
-                                        method: "PATCH",
-                                        headers: { "Content-Type": "application/json" },
-                                        body: JSON.stringify({
-                                          targetType: "participant",
-                                          participantId: m.id,
-                                          action: "delete",
-                                        }),
-                                      });
-                                      await loadParticipants();
-                                      showToast(`Removed ${m.email}`);
-                                    }}
-                                    className="rounded-lg border border-red-500/30 px-2 py-1 text-[10px] text-red-500 hover:bg-red-500/10"
-                                  >
-                                    Remove
-                                  </button>
-                                </>
-                              )}
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (m.accessEnabled && currentUser?.id === m.userId) {
+                                    if (!confirm("تنبيه: تعطيل حسابك الحالي سيفقدك الوصول للمشروع فوراً. هل تريد المتابعة؟\nWarning: Disabling your active account will prevent you from accessing this room. Continue?")) return;
+                                  }
+                                  await fetch("/api/participants", {
+                                    method: "PATCH",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({
+                                      targetType: "participant",
+                                      participantId: m.id,
+                                      action: m.accessEnabled ? "deactivate" : "activate",
+                                    }),
+                                  });
+                                  await loadParticipants();
+                                }}
+                                className="rounded-lg border border-[var(--apple-border)] px-2 py-1 text-[10px] hover:bg-[var(--apple-bg)]"
+                              >
+                                {m.accessEnabled ? "Disable" : "Enable"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (currentUser?.id === m.userId) {
+                                    if (!confirm("تحذير: أنت تقوم بحذف حسابك الإداري الحالي! ستفقد الوصول لغرفة البيانات. هل أنت متأكد؟\nWarning: You are removing your own account! You will lose access to this data room. Continue?")) return;
+                                  } else {
+                                    if (!confirm(`هل أنت متأكد من حذف ${m.email}؟\nAre you sure you want to remove ${m.email}?`)) return;
+                                  }
+                                  await fetch("/api/participants", {
+                                    method: "PATCH",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({
+                                      targetType: "participant",
+                                      participantId: m.id,
+                                      action: "delete",
+                                    }),
+                                  });
+                                  await loadParticipants();
+                                  showToast(`Removed ${m.email}`);
+                                }}
+                                className="rounded-lg border border-red-500/30 px-2 py-1 text-[10px] text-red-500 hover:bg-red-500/10"
+                              >
+                                Remove
+                              </button>
                             </div>
                           </td>
                         </tr>
@@ -946,15 +979,18 @@ export function ParticipantsView({
 
                 <div>
                   <label className="mb-1 block font-medium">
-                    Initial Password (optional — investor can set their own via invite link)
+                    Initial Password <span className="font-normal text-[var(--apple-text-muted)]">(optional)</span>
                   </label>
                   <input
-                    type="text"
+                    type="password"
                     value={invPassword}
                     onChange={(e) => setInvPassword(e.target.value)}
-                    placeholder="Leave empty to let investor set password via link (fallback: kleen2026)"
+                    placeholder="Set a temporary password, or leave empty to let participant choose via invite link"
                     className="w-full rounded-xl border border-[var(--apple-border-strong)] bg-[var(--apple-bg)] px-3 py-2"
                   />
+                  <div className="mt-1 text-[11px] text-[var(--apple-text-muted)]">
+                    If left empty, the participant will set their own password through the invite link.
+                  </div>
                 </div>
 
                 <label className="flex items-center justify-between pt-1">
@@ -986,17 +1022,22 @@ export function ParticipantsView({
             ) : (
               /* Step 2: Project Access (matching iDeals VDR Step 2) */
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
+                {/* Project access — iOS-style toggle matching iDeals VDR */}
+                <label className="flex cursor-pointer items-center justify-between">
                   <div>
                     <div className="font-semibold">Project access</div>
                     <div className="text-[11px] text-[var(--apple-text-muted)]">Define participant access period</div>
                   </div>
-                  <input
-                    type="checkbox"
-                    checked={invAccessEnabled}
-                    onChange={(e) => setInvAccessEnabled(e.target.checked)}
-                  />
-                </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={invAccessEnabled}
+                    onClick={() => setInvAccessEnabled((v) => !v)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ${invAccessEnabled ? "bg-[#007AFF]" : "bg-zinc-500"}`}
+                  >
+                    <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition-transform duration-200 ${invAccessEnabled ? "translate-x-5" : "translate-x-0"}`} />
+                  </button>
+                </label>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="rounded-xl border border-[var(--apple-border)] bg-[var(--apple-bg)]/60 p-3">
@@ -1059,33 +1100,41 @@ export function ParticipantsView({
                   </span>
                 </div>
 
-                <label className="flex items-center justify-between border-t border-[var(--apple-border)] pt-3">
+                <label className="flex cursor-pointer items-center justify-between border-t border-[var(--apple-border)] pt-3">
                   <div>
                     <div className="font-semibold">2-step verification</div>
                     <div className="text-[11px] text-[var(--apple-text-muted)]">
                       Require users to verify their identity with a second factor
                     </div>
                   </div>
-                  <input
-                    type="checkbox"
-                    checked={invRequire2fa}
-                    onChange={(e) => setInvRequire2fa(e.target.checked)}
-                  />
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={invRequire2fa}
+                    onClick={() => setInvRequire2fa((v) => !v)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ${invRequire2fa ? "bg-[#007AFF]" : "bg-zinc-500"}`}
+                  >
+                    <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition-transform duration-200 ${invRequire2fa ? "translate-x-5" : "translate-x-0"}`} />
+                  </button>
                 </label>
 
                 <div className="space-y-2 border-t border-[var(--apple-border)] pt-3">
-                  <label className="flex items-center justify-between">
+                  <label className="flex cursor-pointer items-center justify-between">
                     <div>
                       <div className="font-semibold">Allowed IP addresses</div>
                       <div className="text-[11px] text-[var(--apple-text-muted)]">
                         Specify applicable IP addresses or ranges to allow access
                       </div>
                     </div>
-                    <input
-                      type="checkbox"
-                      checked={invAllowedIpEnabled}
-                      onChange={(e) => setInvAllowedIpEnabled(e.target.checked)}
-                    />
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={invAllowedIpEnabled}
+                      onClick={() => setInvAllowedIpEnabled((v) => !v)}
+                      className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ${invAllowedIpEnabled ? "bg-[#007AFF]" : "bg-zinc-500"}`}
+                    >
+                      <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition-transform duration-200 ${invAllowedIpEnabled ? "translate-x-5" : "translate-x-0"}`} />
+                    </button>
                   </label>
                   {invAllowedIpEnabled && (
                     <input
@@ -1100,21 +1149,17 @@ export function ParticipantsView({
                 {availableTerms.length > 0 && (
                   <div className="space-y-1.5 border-t border-[var(--apple-border)] pt-3">
                     <div className="font-semibold">Terms of access (NDA) required on sign-in</div>
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       {availableTerms.map((t) => {
                         const gIds: string[] = JSON.parse(t.assignedGroupIds || "[]");
                         const alreadyApplies = t.enabled && (gIds.length === 0 || gIds.includes(invGroupId));
+                        const isSelected = alreadyApplies || selectedTermsIds.includes(t.id);
                         return (
-                          <label key={t.id} className="flex items-center justify-between rounded-lg bg-[var(--apple-bg)]/60 px-2.5 py-1.5">
-                            <span>
-                              {t.title}{" "}
-                              {alreadyApplies && (
-                                <span className="ml-1 text-[10px] font-semibold text-emerald-500">(Active for this group)</span>
-                              )}
-                            </span>
+                          <div key={t.id} className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 ${isSelected ? "border-[#007AFF]/40 bg-[#007AFF]/5" : "border-[var(--apple-border)] bg-[var(--apple-bg)]/60"}`}>
                             <input
                               type="checkbox"
-                              checked={alreadyApplies || selectedTermsIds.includes(t.id)}
+                              className="mt-0.5"
+                              checked={isSelected}
                               disabled={alreadyApplies}
                               onChange={(e) =>
                                 setSelectedTermsIds((prev) =>
@@ -1122,7 +1167,22 @@ export function ParticipantsView({
                                 )
                               }
                             />
-                          </label>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="font-medium">{t.title}</span>
+                                {alreadyApplies && (
+                                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-500">Active</span>
+                                )}
+                              </div>
+                              {/* Show preview of agreement text */}
+                              {isSelected && t.content && (
+                                <div dir="auto" className="mt-2 max-h-28 overflow-y-auto rounded-lg border border-[var(--apple-border)] bg-[var(--apple-surface)] p-2.5 text-[11px] leading-relaxed text-[var(--apple-text-secondary)] whitespace-pre-wrap">
+                                  {t.content.slice(0, 600)}
+                                  {t.content.length > 600 && "…"}
+                                </div>
+                              )}
+                            </div>
+                          </div>
                         );
                       })}
                     </div>

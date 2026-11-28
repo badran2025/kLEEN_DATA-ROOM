@@ -843,10 +843,11 @@ export function SettingsView({
                       </td>
                       <td className="px-4 py-3 tabular-nums">{formatDateShort(t.createdAt)}</td>
                       <td className="px-4 py-3">
-                        <input
-                          type="checkbox"
-                          checked={t.enabled}
-                          onChange={async () => {
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={t.enabled}
+                          onClick={async () => {
                             await fetch("/api/settings", {
                               method: "PATCH",
                               headers: { "Content-Type": "application/json" },
@@ -855,7 +856,10 @@ export function SettingsView({
                             loadMeta();
                             onRefreshSession();
                           }}
-                        />
+                          className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ${t.enabled ? "bg-[#007AFF]" : "bg-zinc-500"}`}
+                        >
+                          <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition-transform duration-200 ${t.enabled ? "translate-x-5" : "translate-x-0"}`} />
+                        </button>
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-1.5">

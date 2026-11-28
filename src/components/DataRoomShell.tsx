@@ -441,7 +441,7 @@ export function DataRoomShell({
             )}
             {section === "checklist" && <ChecklistView isAdmin={isAdmin} groups={groups} />}
             {section === "participants" && isAdmin && (
-              <ParticipantsView project={project} onNavigateTab={setActiveNav} onRefreshSession={onReloadSession} />
+              <ParticipantsView project={project} currentUser={user} onNavigateTab={setActiveNav} onRefreshSession={onReloadSession} />
             )}
             {section === "permissions" && isAdmin && (
               <PermissionsView project={project} onViewAs={handleViewAs} onNavigateTab={setActiveNav} />
