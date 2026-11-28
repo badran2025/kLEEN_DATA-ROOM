@@ -118,6 +118,7 @@ export function DocumentsWorkspace({
 
   // Column customization
   const [showColMenu, setShowColMenu] = useState(false);
+  const [showMobileTree, setShowMobileTree] = useState(false);
   const [foldersFirst, setFoldersFirst] = useState(true);
   const [visibleCols, setVisibleCols] = useState<Record<string, boolean>>({
     size: true,
@@ -480,6 +481,7 @@ export function DocumentsWorkspace({
                 onChangeSubTab("all");
                 setCurrentFolderDriveId(folder.driveFileId);
                 setSelectedIds(new Set());
+                setShowMobileTree(false);
               }}
               className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
             >
@@ -805,14 +807,14 @@ export function DocumentsWorkspace({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {project.driveAuthMode !== "demo" && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-500">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] sm:py-1 sm:text-[11px] font-medium text-emerald-500">
               <RefreshCw className={`h-3 w-3 ${bgSyncing || syncing ? "animate-spin" : ""}`} />
-              Auto-Sync ON{lastSyncAt ? ` • ${formatDateTime(lastSyncAt)}` : ""}
+              Auto-Sync ON{lastSyncAt ? <span className="hidden sm:inline"> • {formatDateTime(lastSyncAt)}</span> : ""}
             </span>
           )}
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--apple-border)] bg-[var(--apple-surface)] px-2.5 py-1 text-[11px] text-[var(--apple-text-secondary)]">
+          <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-[var(--apple-border)] bg-[var(--apple-surface)] px-2.5 py-1 text-[11px] text-[var(--apple-text-secondary)]">
             <Shield className="h-3 w-3 text-[#007AFF]" />
             Read-Only Google Drive Mirror • {project.driveRootFolderName}
           </span>
@@ -821,7 +823,16 @@ export function DocumentsWorkspace({
 
       {/* Main Action & Search Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <button
+            type="button"
+            onClick={() => setShowMobileTree((v) => !v)}
+            className="flex items-center gap-1.5 rounded-xl border border-[var(--apple-border-strong)] bg-[var(--apple-surface)] px-3 py-2 text-xs font-medium transition hover:bg-[var(--apple-hover)] lg:hidden"
+          >
+            <Folder className="h-3.5 w-3.5 text-[#007AFF]" />
+            {showMobileTree ? "Hide folders" : "Folders"}
+          </button>
+
           {isTrueAdmin && (
             <button
               type="button"
@@ -959,7 +970,7 @@ export function DocumentsWorkspace({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           {isTrueAdmin && (
             <button
               type="button"
@@ -972,13 +983,13 @@ export function DocumentsWorkspace({
           )}
 
           {/* Search + Filter Popover */}
-          <div className="relative flex items-center">
+          <div className="relative flex flex-1 items-center sm:flex-initial">
             <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--apple-text-muted)]" />
             <input
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
               placeholder="Search documents..."
-              className="w-56 rounded-xl border border-[var(--apple-border-strong)] bg-[var(--apple-surface)] py-1.5 pr-9 pl-8 text-xs outline-none transition focus:w-72 focus:border-[#007AFF]"
+              className="w-full rounded-xl border border-[var(--apple-border-strong)] bg-[var(--apple-surface)] py-2 pr-9 pl-8 text-xs outline-none transition focus:border-[#007AFF] sm:w-56 sm:py-1.5 sm:focus:w-72"
             />
             <button
               type="button"
@@ -1115,8 +1126,12 @@ export function DocumentsWorkspace({
 
       {/* Split Panel: Quick Access + Folder Tree | Finder Documents Table */}
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[270px_1fr]">
-        {/* Left Tree Sidebar */}
-        <div className="apple-card flex flex-col overflow-hidden p-3">
+        {/* Left Tree Sidebar (Hidden on mobile unless toggled via Folders button) */}
+        <div
+          className={`apple-card flex-col overflow-hidden p-3 ${
+            showMobileTree ? "flex max-h-72 lg:max-h-none" : "hidden lg:flex"
+          }`}
+        >
           <div className="mb-2 flex items-center justify-between px-1">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--apple-text-muted)]">
               Quick access
@@ -1230,16 +1245,16 @@ export function DocumentsWorkspace({
                       }}
                     />
                   </th>
-                  <th className="w-20 px-2 py-2.5">Index</th>
-                  <th className="px-3 py-2.5">Name</th>
-                  {visibleCols.size && <th className="w-36 px-3 py-2.5">Size</th>}
-                  {visibleCols.addedOn && <th className="w-32 px-3 py-2.5">Added on</th>}
-                  {visibleCols.notes && <th className="w-16 px-3 py-2.5 text-center">Notes</th>}
-                  {visibleCols.viewedOn && <th className="w-28 px-3 py-2.5">Viewed on</th>}
-                  {visibleCols.permission && <th className="w-24 px-3 py-2.5">Permission</th>}
-                  {visibleCols.id && <th className="w-28 px-3 py-2.5">Drive ID</th>}
-                  <th className="w-20 px-2 py-2.5 text-right">
-                    <div className="relative inline-block">
+                  <th className="w-14 px-2 py-2.5 sm:w-20">Index</th>
+                  <th className="px-2 py-2.5 sm:px-3">Name</th>
+                  {visibleCols.size && <th className="hidden w-36 px-3 py-2.5 md:table-cell">Size</th>}
+                  {visibleCols.addedOn && <th className="hidden w-32 px-3 py-2.5 md:table-cell">Added on</th>}
+                  {visibleCols.notes && <th className="hidden w-16 px-3 py-2.5 text-center md:table-cell">Notes</th>}
+                  {visibleCols.viewedOn && <th className="hidden w-28 px-3 py-2.5 md:table-cell">Viewed on</th>}
+                  {visibleCols.permission && <th className="hidden w-24 px-3 py-2.5 md:table-cell">Permission</th>}
+                  {visibleCols.id && <th className="hidden w-28 px-3 py-2.5 md:table-cell">Drive ID</th>}
+                  <th className="w-16 px-2 py-2.5 text-right sm:w-20">
+                    <div className="relative hidden md:inline-block">
                       <button
                         type="button"
                         onClick={() => setShowColMenu((v) => !v)}
@@ -1371,7 +1386,7 @@ export function DocumentsWorkspace({
                           </div>
                         </td>
                         {visibleCols.size && (
-                          <td className="px-3 py-2.5 tabular-nums text-[var(--apple-text-secondary)]">
+                          <td className="hidden px-3 py-2.5 tabular-nums text-[var(--apple-text-secondary)] md:table-cell">
                             {row.isFolder ? (
                               <div>
                                 <div>
@@ -1394,12 +1409,12 @@ export function DocumentsWorkspace({
                           </td>
                         )}
                         {visibleCols.addedOn && (
-                          <td className="px-3 py-2.5 tabular-nums text-[var(--apple-text-secondary)]">
+                          <td className="hidden px-3 py-2.5 tabular-nums text-[var(--apple-text-secondary)] md:table-cell">
                             {formatDateShort(row.driveModifiedAt)}
                           </td>
                         )}
                         {visibleCols.notes && (
-                          <td className="px-3 py-2.5 text-center">
+                          <td className="hidden px-3 py-2.5 text-center md:table-cell">
                             {row.notesCount > 0 && (
                               <button
                                 type="button"
@@ -1415,17 +1430,17 @@ export function DocumentsWorkspace({
                           </td>
                         )}
                         {visibleCols.viewedOn && (
-                          <td className="px-3 py-2.5 tabular-nums text-[var(--apple-text-muted)]">
+                          <td className="hidden px-3 py-2.5 tabular-nums text-[var(--apple-text-muted)] md:table-cell">
                             {formatDateShort(row.lastViewedAt)}
                           </td>
                         )}
                         {visibleCols.permission && (
-                          <td className="px-3 py-2.5 capitalize text-[var(--apple-text-secondary)]">
+                          <td className="hidden px-3 py-2.5 capitalize text-[var(--apple-text-secondary)] md:table-cell">
                             {row.effectivePermission}
                           </td>
                         )}
                         {visibleCols.id && (
-                          <td className="px-3 py-2.5 font-mono text-[10px] text-[var(--apple-text-muted)]">
+                          <td className="hidden px-3 py-2.5 font-mono text-[10px] text-[var(--apple-text-muted)] md:table-cell">
                             {row.driveFileId.slice(0, 12)}
                           </td>
                         )}

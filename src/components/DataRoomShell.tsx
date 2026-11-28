@@ -26,6 +26,7 @@ import {
   X,
   Plus,
   Globe,
+  Menu,
 } from "lucide-react";
 import type { SessionResponse } from "@/lib/types";
 import { renderNdaText } from "@/lib/nda-template";
@@ -51,6 +52,7 @@ export function DataRoomShell({
   const [session, setSession] = useState<SessionResponse>(initialSession);
   const [activeNav, setActiveNav] = useState<string>("documents:all");
   const [railCollapsed, setRailCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(true);
   const [uiLang, setUiLang] = useState<"en" | "ar">("en");
   const [showProjectMenu, setShowProjectMenu] = useState(false);
@@ -135,19 +137,33 @@ export function DataRoomShell({
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Left Navigation Rail */}
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {/* Mobile Drawer Backdrop */}
+        {mobileNavOpen && (
+          <div
+            onClick={() => setMobileNavOpen(false)}
+            className="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs md:hidden"
+          />
+        )}
+
+        {/* Left Navigation Rail (Drawer on mobile, persistent rail on md+) */}
         <aside
-          className={`apple-glass flex shrink-0 flex-col border-r border-[var(--apple-border)] transition-all duration-200 ${
-            railCollapsed ? "w-16" : "w-60"
-          }`}
+          className={`apple-glass fixed inset-y-0 z-50 flex shrink-0 flex-col border-r border-[var(--apple-border)] transition-transform duration-200 md:static md:translate-x-0 ${
+            uiLang === "ar" ? "right-0" : "left-0"
+          } ${
+            mobileNavOpen
+              ? "translate-x-0"
+              : uiLang === "ar"
+                ? "translate-x-full md:translate-x-0"
+                : "-translate-x-full md:translate-x-0"
+          } ${railCollapsed ? "w-64 md:w-16" : "w-64 md:w-60"}`}
         >
           {/* Room Switcher */}
-          <div className="relative border-b border-[var(--apple-border)] p-3">
+          <div className="relative flex items-center gap-1 border-b border-[var(--apple-border)] p-3">
             <button
               type="button"
               onClick={() => setShowProjectMenu((v) => !v)}
-              className="flex w-full items-center justify-between gap-2 rounded-xl p-1.5 text-left transition hover:bg-[var(--apple-hover)]"
+              className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-xl p-1.5 text-left transition hover:bg-[var(--apple-hover)]"
             >
               <div className="flex min-w-0 items-center gap-2.5">
                 {project.logoUrl ? (
@@ -163,6 +179,14 @@ export function DataRoomShell({
                 )}
               </div>
               {!railCollapsed && <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--apple-text-muted)]" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(false)}
+              aria-label="Close navigation menu"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--apple-text-secondary)] hover:bg-[var(--apple-hover)] md:hidden"
+            >
+              <X className="h-4 w-4" />
             </button>
 
             {showProjectMenu && (
@@ -230,7 +254,10 @@ export function DataRoomShell({
                   <div key={item.id}>
                     <button
                       type="button"
-                      onClick={() => setActiveNav(item.id)}
+                      onClick={() => {
+                        setActiveNav(item.id);
+                        setMobileNavOpen(false);
+                      }}
                       className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 font-medium transition ${
                         active
                           ? "bg-[var(--apple-selected)] text-[#007AFF]"
@@ -238,11 +265,11 @@ export function DataRoomShell({
                       }`}
                     >
                       <Icon className="h-4 w-4 shrink-0" />
-                      {!railCollapsed && <span className="truncate">{item.label}</span>}
+                      {(!railCollapsed || mobileNavOpen) && <span className="truncate">{item.label}</span>}
                     </button>
 
                     {/* Expandable Sub-Items */}
-                    {!railCollapsed && active && itemRoot === "documents" && (
+                    {(!railCollapsed || mobileNavOpen) && active && itemRoot === "documents" && (
                       <div className="mt-0.5 ml-6 space-y-0.5 border-l border-[var(--apple-border)] pl-2.5 text-[11px]">
                         {[
                           { k: "documents:all", l: "All" },
@@ -253,7 +280,10 @@ export function DataRoomShell({
                           <button
                             key={s.k}
                             type="button"
-                            onClick={() => setActiveNav(s.k)}
+                            onClick={() => {
+                              setActiveNav(s.k);
+                              setMobileNavOpen(false);
+                            }}
                             className={`block w-full rounded-lg px-2 py-1 text-left ${
                               activeNav === s.k ? "font-semibold text-[#007AFF]" : "text-[var(--apple-text-muted)] hover:text-[var(--apple-text)]"
                             }`}
@@ -264,7 +294,7 @@ export function DataRoomShell({
                       </div>
                     )}
 
-                    {!railCollapsed && active && itemRoot === "reports" && (
+                    {(!railCollapsed || mobileNavOpen) && active && itemRoot === "reports" && (
                       <div className="mt-0.5 ml-6 space-y-0.5 border-l border-[var(--apple-border)] pl-2.5 text-[11px]">
                         {[
                           { k: "reports:activity-log", l: "Activity log" },
@@ -277,7 +307,10 @@ export function DataRoomShell({
                           <button
                             key={s.k}
                             type="button"
-                            onClick={() => setActiveNav(s.k)}
+                            onClick={() => {
+                              setActiveNav(s.k);
+                              setMobileNavOpen(false);
+                            }}
                             className={`block w-full rounded-lg px-2 py-1 text-left ${
                               activeNav === s.k ? "font-semibold text-[#007AFF]" : "text-[var(--apple-text-muted)] hover:text-[var(--apple-text)]"
                             }`}
@@ -292,8 +325,8 @@ export function DataRoomShell({
               })}
           </nav>
 
-          {/* Collapse Toggle Footer */}
-          <div className="flex items-center justify-between border-t border-[var(--apple-border)] p-2.5 text-[11px] text-[var(--apple-text-muted)]">
+          {/* Collapse Toggle Footer (desktop only) */}
+          <div className="hidden items-center justify-between border-t border-[var(--apple-border)] p-2.5 text-[11px] text-[var(--apple-text-muted)] md:flex">
             {!railCollapsed && <span>Kleen Data Room</span>}
             <button
               type="button"
@@ -309,18 +342,26 @@ export function DataRoomShell({
         {/* Main Right Content */}
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           {/* Top Bar */}
-          <header className="apple-glass flex h-13 shrink-0 items-center justify-between border-b border-[var(--apple-border)] px-5">
-            <div className="flex items-center gap-2 text-xs font-semibold capitalize">
-              <span>{section.replace("-", " ")}</span>
+          <header className="apple-glass flex h-13 shrink-0 items-center justify-between border-b border-[var(--apple-border)] px-3 md:px-5">
+            <div className="flex min-w-0 items-center gap-2 text-xs font-semibold capitalize">
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(true)}
+                aria-label="Open navigation menu"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--apple-text-secondary)] hover:bg-[var(--apple-hover)] md:hidden"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
+              <span className="truncate">{section.replace("-", " ")}</span>
               {subSection && (
                 <>
                   <span className="text-[var(--apple-text-muted)]">/</span>
-                  <span className="text-[var(--apple-text-secondary)]">{subSection.replace("-", " ")}</span>
+                  <span className="truncate text-[var(--apple-text-secondary)]">{subSection.replace("-", " ")}</span>
                 </>
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1 sm:gap-2">
               {isTrueAdmin && (
                 <button
                   type="button"
@@ -356,7 +397,7 @@ export function DataRoomShell({
                 type="button"
                 onClick={() => setShowHelpModal(true)}
                 title="Help Center"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--apple-text-secondary)] hover:bg-[var(--apple-hover)]"
+                className="hidden h-8 w-8 items-center justify-center rounded-full text-[var(--apple-text-secondary)] hover:bg-[var(--apple-hover)] sm:flex"
               >
                 <HelpCircle className="h-4 w-4" />
               </button>
@@ -365,7 +406,7 @@ export function DataRoomShell({
                 type="button"
                 onClick={() => setShowDownloadAppModal(true)}
                 title="Download application"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--apple-text-secondary)] hover:bg-[var(--apple-hover)]"
+                className="hidden h-8 w-8 items-center justify-center rounded-full text-[var(--apple-text-secondary)] hover:bg-[var(--apple-hover)] sm:flex"
               >
                 <Smartphone className="h-4 w-4" />
               </button>
@@ -421,7 +462,7 @@ export function DataRoomShell({
           </header>
 
           {/* Dynamic Page Body */}
-          <main className="min-h-0 flex-1 overflow-y-auto p-5">
+          <main className="min-h-0 flex-1 overflow-y-auto p-3 md:p-5">
             {section === "dashboard" && (
               <DashboardView project={project} groups={groups} onNavigateTab={setActiveNav} />
             )}
