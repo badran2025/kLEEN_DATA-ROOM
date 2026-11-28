@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import * as XLSX from "xlsx";
 import { getCurrentSession, mapGroup } from "@/lib/auth";
 import { getDb, nowIso, plain, uid } from "@/lib/db";
+import { sendParticipantInviteEmail } from "@/lib/email";
 
 export async function GET(req: NextRequest) {
   const session = await getCurrentSession();
@@ -211,6 +212,27 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // Get group name for email
+    const grpRow = (await db.prepare("SELECT name FROM groups WHERE id = ?").get(groupId)) as { name: string } | undefined;
+    const targetGroupName = grpRow?.name || "Participant Group";
+    const origin = req.nextUrl.origin;
+
+    let sentEmailsCount = 0;
+    for (const inv of invites) {
+      const inviteUrl = `${origin}/?invite=${inv.inviteToken}`;
+      const sendRes = await sendParticipantInviteEmail({
+        recipientEmail: inv.email,
+        recipientName: inv.fullName,
+        projectName: session.project.name,
+        groupName: targetGroupName,
+        inviteUrl,
+        inviterName: `${session.user.firstName} ${session.user.lastName}`.trim(),
+        accessStart,
+        accessEnd,
+      });
+      if (sendRes.ok) sentEmailsCount++;
+    }
+
     await db.prepare(
       "INSERT INTO activity_logs (id, projectId, userId, actorName, actorEmail, groupName, category, action, description, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ).run(
@@ -222,13 +244,14 @@ export async function POST(req: NextRequest) {
       session.actualGroup.name,
       "Participants",
       "Participants invited",
-      `Invited ${addedCount} participant(s)${accessStart ? ` (from ${accessStart})` : ""}`,
+      `Invited ${addedCount} participant(s)${sentEmailsCount > 0 ? ` (${sentEmailsCount} emails sent)` : ""}${accessStart ? ` (from ${accessStart})` : ""}`,
       now
     );
 
     return NextResponse.json({
       ok: true,
       addedCount,
+      sentEmailsCount,
       invites,
       usedCustomPassword: Boolean(customPassword),
     });
@@ -244,10 +267,31 @@ export async function POST(req: NextRequest) {
     );
     const row = (await db
       .prepare(
-        "SELECT u.email FROM project_participants pp JOIN users u ON u.id = pp.userId WHERE pp.id = ?"
+        `SELECT pp.*, u.email, u.firstName, u.lastName, g.name as groupName 
+         FROM project_participants pp 
+         JOIN users u ON u.id = pp.userId 
+         LEFT JOIN groups g ON g.id = pp.groupId
+         WHERE pp.id = ?`
       )
-      .get(String(body.participantId))) as { email: string } | undefined;
-    return NextResponse.json({ ok: true, inviteToken, email: row?.email || "" });
+      .get(String(body.participantId))) as Record<string, unknown> | undefined;
+
+    let emailSent = false;
+    if (row) {
+      const inviteUrl = `${req.nextUrl.origin}/?invite=${inviteToken}`;
+      const sendRes = await sendParticipantInviteEmail({
+        recipientEmail: String(row.email),
+        recipientName: `${String(row.firstName || "")} ${String(row.lastName || "")}`.trim(),
+        projectName: session.project.name,
+        groupName: String(row.groupName || "Participant Group"),
+        inviteUrl,
+        inviterName: `${session.user.firstName} ${session.user.lastName}`.trim(),
+        accessStart: row.accessStart ? String(row.accessStart) : null,
+        accessEnd: row.accessEnd ? String(row.accessEnd) : null,
+      });
+      emailSent = sendRes.ok;
+    }
+
+    return NextResponse.json({ ok: true, inviteToken, email: row ? String(row.email) : "", emailSent });
   }
 
   return NextResponse.json({ error: "Invalid action" }, { status: 400 });

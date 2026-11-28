@@ -192,7 +192,11 @@ export function ParticipantsView({
       setShowInviteModal(false);
       resetInviteWizard();
       setGeneratedInvites(data.invites || []);
-      showToast(`Invited ${list.length} participant(s)`);
+      if (data.sentEmailsCount > 0) {
+        showToast(`Invited ${list.length} participant(s) & sent email notifications`);
+      } else {
+        showToast(`Invited ${list.length} participant(s) — invitation links ready`);
+      }
       await loadParticipants();
       onRefreshSession();
     }
@@ -757,7 +761,11 @@ export function ParticipantsView({
                                     const d = await r.json();
                                     const url = `${window.location.origin}/?invite=${d.inviteToken}`;
                                     navigator.clipboard?.writeText(url);
-                                    showToast(`Copied invite link for ${d.email}`);
+                                    if (d.emailSent) {
+                                      showToast(`Sent invitation email to ${d.email} & copied link`);
+                                    } else {
+                                      showToast(`Copied invite link for ${d.email}`);
+                                    }
                                   }
                                 }}
                                 className="inline-flex items-center gap-1 rounded-lg border border-[var(--apple-border)] px-2 py-1 text-[10px] font-medium text-[#007AFF] hover:bg-[var(--apple-selected)]"
