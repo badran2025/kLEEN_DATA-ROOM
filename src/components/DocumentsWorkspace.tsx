@@ -213,30 +213,7 @@ export function DocumentsWorkspace({
     loadSecondaryTabs();
   }, [project.id]);
 
-  // Background auto-sync polling so Drive updates appear automatically without manual Sync clicks
-  useEffect(() => {
-    if (project.driveAuthMode === "demo" || !project.driveRootFolderId) return;
-    let mounted = true;
-    const timer = setInterval(async () => {
-      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
-      try {
-        const res = await fetch("/api/drive/sync");
-        if (!res.ok || !mounted) return;
-        const info = await res.json();
-        setBgSyncing(Boolean(info.syncingNow));
-        if (info.lastSyncedAt && info.lastSyncedAt !== lastSyncAt) {
-          setLastSyncAt(info.lastSyncedAt);
-          await loadDocuments(true);
-        }
-      } catch {
-        // Silent background check
-      }
-    }, 300000);
-    return () => {
-      mounted = false;
-      clearInterval(timer);
-    };
-  }, [project.id, project.driveAuthMode, project.driveRootFolderId, lastSyncAt]);
+  // Syncing is triggered manually via the "Sync with Drive" button to avoid unnecessary background server requests.
 
   async function downloadNodeDirect(node: DriveNodeDto, format: "pdf" | "original" = "pdf") {
     if (node.isFolder) {
@@ -812,7 +789,7 @@ export function DocumentsWorkspace({
           {project.driveAuthMode !== "demo" && (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] sm:py-1 sm:text-[11px] font-medium text-emerald-500">
               <RefreshCw className={`h-3 w-3 ${bgSyncing || syncing ? "animate-spin" : ""}`} />
-              Auto-Sync ON{lastSyncAt ? <span className="hidden sm:inline"> • {formatDateTime(lastSyncAt)}</span> : ""}
+              Drive Synced{lastSyncAt ? <span className="hidden sm:inline"> • {formatDateTime(lastSyncAt)}</span> : ""}
             </span>
           )}
           <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-[var(--apple-border)] bg-[var(--apple-surface)] px-2.5 py-1 text-[11px] text-[var(--apple-text-secondary)]">
