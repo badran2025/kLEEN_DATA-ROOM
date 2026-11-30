@@ -218,6 +218,7 @@ export function DocumentsWorkspace({
     if (project.driveAuthMode === "demo" || !project.driveRootFolderId) return;
     let mounted = true;
     const timer = setInterval(async () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
       try {
         const res = await fetch("/api/drive/sync");
         if (!res.ok || !mounted) return;
@@ -230,7 +231,7 @@ export function DocumentsWorkspace({
       } catch {
         // Silent background check
       }
-    }, 25000);
+    }, 300000);
     return () => {
       mounted = false;
       clearInterval(timer);
