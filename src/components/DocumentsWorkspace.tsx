@@ -413,11 +413,11 @@ export function DocumentsWorkspace({
   }, [nodes, viewerNode]);
 
   function renderFileIcon(n: DriveNodeDto) {
-    if (n.isFolder) return <Folder className="h-4.5 w-4.5 shrink-0 text-[#007AFF]" />;
-    if (n.category === "Spreadsheets") return <FileSpreadsheet className="h-4.5 w-4.5 shrink-0 text-emerald-500" />;
-    if (n.category === "Images") return <ImageIcon className="h-4.5 w-4.5 shrink-0 text-purple-500" />;
-    if (n.category === "PDF") return <FileText className="h-4.5 w-4.5 shrink-0 text-rose-500" />;
-    return <FileText className="h-4.5 w-4.5 shrink-0 text-[var(--apple-text-secondary)]" />;
+    if (n.isFolder) return <Folder className="h-5 w-5 shrink-0 text-[#007AFF]" />;
+    if (n.category === "Spreadsheets") return <FileSpreadsheet className="h-5 w-5 shrink-0 text-emerald-500" />;
+    if (n.category === "Images") return <ImageIcon className="h-5 w-5 shrink-0 text-purple-500" />;
+    if (n.category === "PDF") return <FileText className="h-5 w-5 shrink-0 text-rose-500" />;
+    return <FileText className="h-5 w-5 shrink-0 text-[var(--apple-text-secondary)]" />;
   }
 
   function renderTreeBranch(parentDriveId: string | null, depth = 0) {
@@ -431,7 +431,7 @@ export function DocumentsWorkspace({
         <div key={folder.id}>
           <div
             style={{ paddingLeft: `${8 + depth * 14}px` }}
-            className={`group flex items-center gap-1 rounded-lg py-1.5 pr-2 text-xs transition ${
+            className={`group flex items-center gap-1.5 rounded-lg py-2 pr-2 text-[13px] transition ${
               isSelected
                 ? "bg-[var(--apple-selected)] font-medium text-[var(--apple-accent)]"
                 : "text-[var(--apple-text-secondary)] hover:bg-[var(--apple-hover)] hover:text-[var(--apple-text)]"
@@ -451,7 +451,7 @@ export function DocumentsWorkspace({
                 hasChildren ? "opacity-80 hover:bg-black/10 dark:hover:bg-white/10" : "opacity-0 pointer-events-none"
               }`}
             >
-              {isExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+              {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
             </button>
             <button
               type="button"
@@ -461,9 +461,9 @@ export function DocumentsWorkspace({
                 setSelectedIds(new Set());
                 setShowMobileTree(false);
               }}
-              className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+              className="flex min-w-0 flex-1 items-center gap-2 text-left"
             >
-              <Folder className="h-3.5 w-3.5 shrink-0 text-[#007AFF]" />
+              <Folder className="h-4 w-4 shrink-0 text-[#007AFF]" />
               <span dir="auto" className="truncate">
                 {folder.name}
               </span>
@@ -1103,7 +1103,7 @@ export function DocumentsWorkspace({
       </div>
 
       {/* Split Panel: Quick Access + Folder Tree | Finder Documents Table */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[270px_1fr]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[290px_1fr]">
         {/* Left Tree Sidebar (Hidden on mobile unless toggled via Folders button) */}
         <div
           className={`apple-card flex-col overflow-hidden p-3 ${
@@ -1125,7 +1125,7 @@ export function DocumentsWorkspace({
           </div>
 
           {quickAccessOpen && (
-            <div className="mb-3 space-y-0.5 border-b border-[var(--apple-border)] pb-3 text-xs">
+            <div className="mb-3 space-y-0.5 border-b border-[var(--apple-border)] pb-3 text-[13px]">
               {[
                 { id: "recent" as const, icon: Clock, label: "Recently viewed" },
                 { id: "uploads" as const, icon: Sparkles, label: "Newly uploaded" },
@@ -1138,13 +1138,13 @@ export function DocumentsWorkspace({
                     key={qa.id}
                     type="button"
                     onClick={() => onChangeSubTab(qa.id)}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition ${
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition ${
                       active
                         ? "bg-[var(--apple-selected)] font-medium text-[var(--apple-accent)]"
                         : "text-[var(--apple-text-secondary)] hover:bg-[var(--apple-hover)] hover:text-[var(--apple-text)]"
                     }`}
                   >
-                    <Icon className="h-3.5 w-3.5" />
+                    <Icon className="h-4 w-4" />
                     {qa.label}
                   </button>
                 );
@@ -1159,9 +1159,9 @@ export function DocumentsWorkspace({
                 onChangeSubTab("all");
                 setCurrentFolderDriveId(null);
               }}
-              className="flex items-center gap-1.5 text-xs font-semibold text-[var(--apple-text)] hover:text-[#007AFF]"
+              className="flex items-center gap-2 text-[13px] font-semibold text-[var(--apple-text)] hover:text-[#007AFF]"
             >
-              <Folder className="h-3.5 w-3.5 text-[#007AFF]" />
+              <Folder className="h-4 w-4 text-[#007AFF]" />
               {project.name}
             </button>
             <button
@@ -1210,8 +1210,8 @@ export function DocumentsWorkspace({
             </div>
           )}
           <div className="flex-1 overflow-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 z-10 border-b border-[var(--apple-border)] bg-[var(--apple-surface)] text-[11px] font-semibold text-[var(--apple-text-secondary)]">
+            <table className="w-full text-left text-[13px]">
+              <thead className="sticky top-0 z-10 border-b border-[var(--apple-border)] bg-[var(--apple-surface)] text-xs font-semibold text-[var(--apple-text-secondary)]">
                 <tr>
                   <th className="w-9 px-3 py-2.5">
                     <input
@@ -1341,8 +1341,8 @@ export function DocumentsWorkspace({
                         <td className="px-2 py-2.5 tabular-nums font-medium text-[var(--apple-text-secondary)]">
                           {row.dotIndex}
                         </td>
-                        <td className="px-3 py-2.5">
-                          <div className="flex items-center gap-2">
+                        <td className="px-3 py-3">
+                          <div className="flex items-center gap-2.5">
                             {renderFileIcon(row)}
                             <button
                               type="button"
@@ -1356,7 +1356,7 @@ export function DocumentsWorkspace({
                                   setViewerNode(row);
                                 }
                               }}
-                              className="text-left font-medium text-[var(--apple-text)] hover:text-[#007AFF]"
+                              className="text-left text-[13.5px] font-medium text-[var(--apple-text)] hover:text-[#007AFF]"
                             >
                               {row.name}
                             </button>

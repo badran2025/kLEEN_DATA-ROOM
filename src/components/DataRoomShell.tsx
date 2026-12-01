@@ -232,7 +232,7 @@ export function DataRoomShell({
           </div>
 
           {/* Primary Nav Links */}
-          <nav className="flex-1 space-y-0.5 overflow-y-auto p-2 text-xs">
+          <nav className="flex-1 space-y-1 overflow-y-auto p-2.5 text-[13px]">
             {[
               { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, show: true },
               { id: "documents:all", label: "Documents", icon: FolderOpen, show: true },
@@ -258,19 +258,19 @@ export function DataRoomShell({
                         setActiveNav(item.id);
                         setMobileNavOpen(false);
                       }}
-                      className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 font-medium transition ${
+                      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 font-medium transition ${
                         active
                           ? "bg-[var(--apple-selected)] text-[#007AFF]"
                           : "text-[var(--apple-text-secondary)] hover:bg-[var(--apple-hover)] hover:text-[var(--apple-text)]"
                       }`}
                     >
-                      <Icon className="h-4 w-4 shrink-0" />
+                      <Icon className="h-[18px] w-[18px] shrink-0" />
                       {(!railCollapsed || mobileNavOpen) && <span className="truncate">{item.label}</span>}
                     </button>
 
                     {/* Expandable Sub-Items */}
                     {(!railCollapsed || mobileNavOpen) && active && itemRoot === "documents" && (
-                      <div className="mt-0.5 ml-6 space-y-0.5 border-l border-[var(--apple-border)] pl-2.5 text-[11px]">
+                      <div className="mt-1 ml-6 space-y-0.5 border-l border-[var(--apple-border)] pl-3 text-xs">
                         {[
                           { k: "documents:all", l: "All" },
                           { k: "documents:notes", l: "Notes" },
@@ -295,7 +295,7 @@ export function DataRoomShell({
                     )}
 
                     {(!railCollapsed || mobileNavOpen) && active && itemRoot === "reports" && (
-                      <div className="mt-0.5 ml-6 space-y-0.5 border-l border-[var(--apple-border)] pl-2.5 text-[11px]">
+                      <div className="mt-1 ml-6 space-y-0.5 border-l border-[var(--apple-border)] pl-3 text-xs">
                         {[
                           { k: "reports:activity-log", l: "Activity log" },
                           { k: "reports:documents-overview", l: "Documents overview" },
