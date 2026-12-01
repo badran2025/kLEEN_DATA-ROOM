@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["googleapis", "node:sqlite", "pg", "@netlify/database", "nodemailer"],
+  serverExternalPackages: ["googleapis", "node:sqlite", "pg", "nodemailer"],
   webpack: (config, { isServer }) => {
     if (isServer) {
       config.externals = config.externals || [];

@@ -662,13 +662,6 @@ const globalForDb = globalThis as unknown as {
 async function resolvePostgresUrl(): Promise<string | null> {
   if (process.env.NETLIFY_DB_URL) return process.env.NETLIFY_DB_URL;
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
-  try {
-    const { getConnectionString } = await import("@netlify/database");
-    const url = getConnectionString();
-    if (url) return url;
-  } catch {
-    // Not in Netlify Database environment
-  }
   return null;
 }
 

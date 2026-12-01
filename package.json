@@ -9,7 +9,6 @@
     "lint": "next lint"
   },
   "dependencies": {
-    "@netlify/database": "^2.0.4",
     "bcryptjs": "^2.4.3",
     "googleapis": "^144.0.0",
     "jose": "^5.9.6",
