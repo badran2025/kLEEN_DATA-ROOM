@@ -332,6 +332,13 @@ CREATE TABLE IF NOT EXISTS login_challenges (
   createdAt TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS login_attempts (
+  key TEXT PRIMARY KEY,
+  failures INTEGER NOT NULL DEFAULT 0,
+  lockedUntil TEXT,
+  updatedAt TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS archive_orders (
   id TEXT PRIMARY KEY,
   projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

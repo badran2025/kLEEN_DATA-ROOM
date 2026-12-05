@@ -73,6 +73,8 @@ const CANONICAL_COLUMNS = [
   "category",
   "code",
   "codeHash",
+  "failures",
+  "lockedUntil",
   "attempts",
   "company",
   "configJson",
@@ -654,6 +656,13 @@ const SCHEMA_STATEMENTS = `
     attempts INTEGER NOT NULL DEFAULT 0,
     expiresAt TEXT NOT NULL,
     createdAt TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS login_attempts (
+    key TEXT PRIMARY KEY,
+    failures INTEGER NOT NULL DEFAULT 0,
+    lockedUntil TEXT,
+    updatedAt TEXT NOT NULL
   );
 
   CREATE TABLE IF NOT EXISTS archive_orders (
