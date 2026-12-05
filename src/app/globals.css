@@ -107,3 +107,13 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .kleen-quote-backdrop, .kleen-quote-card { animation: none; }
 }
+
+/* Word documents rendered in the viewer (docx-preview) */
+.kleen-docx-host .kleen-docx-wrapper {
+  background: transparent;
+  padding: 24px 0;
+}
+.kleen-docx-host .kleen-docx-wrapper > section.kleen-docx {
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+  margin-bottom: 24px;
+}

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { google } from "googleapis";
+import { oauthExchangeCode } from "@/lib/google-drive-rest";
 import { getCurrentSession } from "@/lib/auth";
 import { getDb, nowIso } from "@/lib/db";
 
@@ -21,8 +21,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const oauth2Client = new google.auth.OAuth2(clientId, clientSecret, redirectUri);
-    const { tokens } = await oauth2Client.getToken(code);
+    const tokens = await oauthExchangeCode(code, clientId, clientSecret, redirectUri);
     const db = await getDb();
     await db.prepare("UPDATE projects SET driveAuthMode = 'oauth', driveOAuthTokensJson = ?, updatedAt = ? WHERE id = ?").run(
       JSON.stringify(tokens),

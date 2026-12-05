@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb, plain } from "@/lib/db";
 import { getNodeContentBuffer } from "@/lib/drive-sync";
+import { toMirrorNode } from "@/lib/file-mirror";
 import { mapProject } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
@@ -35,16 +36,7 @@ export async function GET(req: NextRequest) {
   if (stream) {
     const { buffer, contentType, filename } = await getNodeContentBuffer(
       project,
-      {
-        driveFileId: String(link.driveFileId),
-        name: String(link.nodeName),
-        mimeType: String(link.mimeType),
-        dotIndex: String(link.dotIndex),
-        category: String(link.category),
-        sizeBytes: Number(link.sizeBytes || 0),
-        pageCount: Number(link.pageCount || 4),
-        demoContentText: link.demoContentText ? String(link.demoContentText) : null,
-      },
+      toMirrorNode(link),
       true
     );
     return new NextResponse(new Uint8Array(buffer), {

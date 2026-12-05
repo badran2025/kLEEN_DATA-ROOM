@@ -1,54 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth";
-import { getDb, plain } from "@/lib/db";
-import { getNodeContentBuffer } from "@/lib/drive-sync";
-import { canAccessNode, resolveEffectivePermission } from "@/lib/permissions";
+import { loadAccessibleNode } from "@/lib/doc-access";
+import { toMirrorNode, warmFile } from "@/lib/file-mirror";
 
-async function resolvePermissionForNode(projectId: string, groupId: string, groupRole: string, nodeId: string) {
-  const db = await getDb();
-  const rawNodes = (await db
-    .prepare("SELECT id, driveFileId, parentDriveId FROM drive_nodes WHERE projectId = ? AND isTrashed = 0")
-    .all(projectId)) as Array<{ id: string; driveFileId: string; parentDriveId: string | null }>;
-  const permRows = (await db
-    .prepare("SELECT nodeId, level FROM document_permissions WHERE projectId = ? AND groupId = ?")
-    .all(projectId, groupId)) as Array<{ nodeId: string; level: string }>;
-
-  const nodeMap = new Map(rawNodes.map((n) => [n.id, n]));
-  const driveIdToNodeId = new Map(rawNodes.map((n) => [n.driveFileId, n.id]));
-  const permMap = new Map(permRows.map((p) => [p.nodeId, p.level]));
-  return resolveEffectivePermission(nodeId, groupRole, nodeMap, driveIdToNodeId, permMap);
-}
-
-export async function GET(_req: NextRequest, context: { params: Promise<{ id: string }> }) {
+/**
+ * Copies a document into the mirror ahead of time (hover prefetch, and the
+ * background mirroring that runs after a Drive sync). Resumable: chunks that
+ * are already mirrored are skipped, so repeated calls finish large files.
+ */
+export async function POST(_req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const session = await getCurrentSession();
   if (!session) return new NextResponse(null, { status: 401 });
   const { id } = await context.params;
-  const db = await getDb();
-  const nodeRow = (await db
-    .prepare("SELECT * FROM drive_nodes WHERE id = ? AND projectId = ? AND isTrashed = 0")
-    .get(id, session.project.id)) as Record<string, unknown> | undefined;
-  if (!nodeRow) return new NextResponse(null, { status: 404 });
-  const node = plain(nodeRow);
-  const eff = await resolvePermissionForNode(session.project.id, session.effectiveGroup.id, session.effectiveGroup.role, id);
-  if (!canAccessNode(eff)) return new NextResponse(null, { status: 403 });
+  const access = await loadAccessibleNode(session, id);
+  if (!access.ok) return new NextResponse(null, { status: access.status });
   try {
-    await getNodeContentBuffer(
-      session.project,
-      {
-        driveFileId: String(node.driveFileId),
-        name: String(node.name),
-        mimeType: String(node.mimeType),
-        dotIndex: String(node.dotIndex),
-        category: String(node.category),
-        sizeBytes: Number(node.sizeBytes || 0),
-        pageCount: Number(node.pageCount || 4),
-        demoContentText: node.demoContentText ? String(node.demoContentText) : null,
-      },
-      true,
-      true
-    );
-  } catch {
-    /* warming is best-effort */
+    const complete = await warmFile(session.project, toMirrorNode(access.row));
+    return NextResponse.json({ complete });
+  } catch (err) {
+    return NextResponse.json({ complete: false, error: err instanceof Error ? err.message : "warm failed" });
   }
-  return new NextResponse(null, { status: 204 });
 }
+
+export const GET = POST;

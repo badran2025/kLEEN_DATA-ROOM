@@ -1,5 +1,6 @@
 "use client";
 
+import { mirrorAllDocuments } from "@/lib/mirror-client";
 import { QuotePopup } from "./QuotePopup";
 import React, { useCallback, useEffect, useState } from "react";
 import {
@@ -156,8 +157,18 @@ export function DataRoomShell({
     setSyncingTop(false);
     await onReloadSession();
     // Let open views (e.g. Documents) refresh their data after a successful sync.
-    if (res.ok) window.dispatchEvent(new Event("kleen:drive-synced"));
+    if (res.ok) {
+      window.dispatchEvent(new Event("kleen:drive-synced"));
+      void mirrorAllDocuments(true);
+    }
   }
+
+  // Keep the document mirror filled so files open from it, not from Drive.
+  useEffect(() => {
+    if (!isTrueAdmin) return;
+    const t = setTimeout(() => void mirrorAllDocuments(), 8000);
+    return () => clearTimeout(t);
+  }, [isTrueAdmin]);
 
   async function handleSignOut() {
     await fetch("/api/auth/logout", { method: "POST" });

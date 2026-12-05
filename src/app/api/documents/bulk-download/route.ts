@@ -3,6 +3,7 @@ import JSZip from "jszip";
 import { getCurrentSession } from "@/lib/auth";
 import { getDb, nowIso, plain, uid } from "@/lib/db";
 import { getNodeContentBuffer } from "@/lib/drive-sync";
+import { toMirrorNode } from "@/lib/file-mirror";
 import { applyWatermarkToPdf } from "@/lib/pdf-utils";
 import { canDownloadOriginal, canDownloadPdf, resolveEffectivePermission } from "@/lib/permissions";
 
@@ -69,16 +70,7 @@ export async function POST(req: NextRequest) {
 
     const { buffer, contentType } = await getNodeContentBuffer(
       session.project,
-      {
-        driveFileId: String(item.node.driveFileId),
-        name: String(item.node.name),
-        mimeType: String(item.node.mimeType),
-        dotIndex: String(item.node.dotIndex),
-        category: String(item.node.category),
-        sizeBytes: Number(item.node.sizeBytes || 0),
-        pageCount: Number(item.node.pageCount || 4),
-        demoContentText: item.node.demoContentText ? String(item.node.demoContentText) : null,
-      },
+      toMirrorNode(item.node),
       !allowOriginal
     );
 

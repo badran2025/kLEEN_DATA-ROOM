@@ -29,6 +29,18 @@ import {
 import type { DriveNodeDto, ProjectDto, UserDto } from "@/lib/types";
 import { canDownloadOriginal, canDownloadPdf, canPrintDocument, isFenceRequired, type PermissionLevel } from "@/lib/permissions";
 import { formatBytes, formatDateShort } from "@/lib/format";
+import { loadFileBytes } from "@/lib/file-loader";
+import type { PreviewKind } from "@/lib/preview-kind";
+import { SpreadsheetView } from "./viewers/SpreadsheetView";
+import { DocxView } from "./viewers/DocxView";
+
+interface DocMeta {
+  logId: string;
+  kind: PreviewKind;
+  size: number;
+  chunkSize: number;
+  fileUrl: string;
+}
 
 interface NoteItem {
   id: string;
@@ -85,10 +97,12 @@ export function KleenViewer({
   const [newNoteType, setNewNoteType] = useState<"Private" | "Shared">("Private");
   const [savingNote, setSavingNote] = useState(false);
 
-  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
+  const [docMeta, setDocMeta] = useState<DocMeta | null>(null);
+  const [fileData, setFileData] = useState<ArrayBuffer | null>(null);
+  const [loadProgress, setLoadProgress] = useState<number | null>(null);
   const [loadingDoc, setLoadingDoc] = useState(true);
+  const [frameLoading, setFrameLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [docKind, setDocKind] = useState<"pdf" | "html" | "other">("pdf");
   const logIdRef = useRef<string | null>(null);
 
   const perm = (node.effectivePermission || "view") as PermissionLevel;
@@ -103,39 +117,49 @@ export function KleenViewer({
     setRotation(0);
   }, [node.id, perm]);
 
-  // Fetch document stream & record viewing duration heartbeat
+  // Open the document (records the view), fetch its bytes, keep the viewing-time heartbeat.
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
-    let objectUrl: string | null = null;
-    setLoadingDoc(true);
+    logIdRef.current = null;
+    setDocMeta(null);
+    setFileData(null);
+    setLoadProgress(null);
     setLoadError(null);
+    setLoadingDoc(true);
+    setFrameLoading(true);
+    // Some browsers never fire load for an embedded PDF; don't leave the spinner up.
+    const frameTimer = setTimeout(() => active && setFrameLoading(false), 12000);
 
-    fetch(`/api/documents/${node.id}/content`)
-      .then(async (res) => {
-        if (!res.ok) {
-          const j = await res.json().catch(() => null);
-          throw new Error(j?.error || "Failed to load document");
-        }
-        logIdRef.current = res.headers.get("X-Kleen-Log-Id");
-        const ct = (res.headers.get("Content-Type") || "").toLowerCase();
-        if (ct.includes("html")) setDocKind("html");
-        else if (ct.includes("pdf") || ct.startsWith("image/") || ct.startsWith("text/")) setDocKind("pdf");
-        else {
-          setDocKind("other");
+    (async () => {
+      try {
+        const res = await fetch(`/api/documents/${node.id}/content`, { signal: controller.signal });
+        const meta = (await res.json().catch(() => null)) as (DocMeta & { error?: string }) | null;
+        if (!res.ok || !meta) throw new Error(meta?.error || "Failed to open document");
+        if (!active) return;
+        logIdRef.current = meta.logId;
+        setDocMeta(meta);
+        if (meta.kind === "unsupported") {
           throw new Error("This file type can't be previewed here. Use Download to open it.");
         }
-        const blob = await res.blob();
-        if (!active) return;
-        objectUrl = URL.createObjectURL(blob);
-        setPdfBlobUrl(objectUrl);
-        setLoadingDoc(false);
-      })
-      .catch((e) => {
-        if (active) {
-          setLoadError(e instanceof Error ? e.message : null);
-          setLoadingDoc(false);
+        if (meta.kind === "docx" || meta.kind === "xlsx" || meta.kind === "text") {
+          const buf = await loadFileBytes(
+            meta.fileUrl,
+            meta.size,
+            meta.chunkSize,
+            (loaded, total) => active && setLoadProgress(total ? Math.round((loaded / total) * 100) : null),
+            controller.signal
+          );
+          if (!active) return;
+          setFileData(buf);
         }
-      });
+        setLoadingDoc(false);
+      } catch (e) {
+        if (!active || controller.signal.aborted) return;
+        setLoadError(e instanceof Error ? e.message : "Failed to open document");
+        setLoadingDoc(false);
+      }
+    })();
 
     const interval = setInterval(() => {
       if (logIdRef.current) {
@@ -149,10 +173,17 @@ export function KleenViewer({
 
     return () => {
       active = false;
+      controller.abort();
       clearInterval(interval);
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      clearTimeout(frameTimer);
     };
   }, [node.id]);
+
+  const textContent = useMemo(
+    () => (docMeta?.kind === "text" && fileData ? new TextDecoder("utf-8").decode(fileData) : ""),
+    [docMeta?.kind, fileData]
+  );
+  const wideKind = docMeta?.kind === "xlsx" || docMeta?.kind === "docx";
 
   // Load notes for this document
   async function loadNotes() {
@@ -600,29 +631,68 @@ export function KleenViewer({
           <div className="mx-auto flex justify-center">
             <div
               className="relative overflow-hidden rounded-xl bg-white shadow-2xl transition-transform duration-150"
-              style={{
-                width: `${Math.round((780 * zoom) / 100)}px`,
-                minHeight: "980px",
-                transform: `rotate(${rotation}deg)`,
-              }}
+              style={
+                wideKind
+                  ? {
+                      width: docMeta?.kind === "xlsx" ? "min(100%, 1600px)" : "min(100%, 1000px)",
+                      height: "calc(100vh - 150px)",
+                      transform: `rotate(${rotation}deg)`,
+                    }
+                  : {
+                      width: `${Math.round((780 * zoom) / 100)}px`,
+                      minHeight: "980px",
+                      transform: `rotate(${rotation}deg)`,
+                    }
+              }
             >
-              {loadingDoc ? (
-                <div className="flex h-[800px] items-center justify-center text-sm text-zinc-500">
-                  Streaming encrypted document from Google Drive mirror...
-                </div>
-              ) : pdfBlobUrl ? (
-                <iframe
-                  src={docKind === "pdf" ? `${pdfBlobUrl}#page=${currentPage}&toolbar=0&navpanes=0` : pdfBlobUrl}
-                  sandbox={docKind === "html" ? "" : undefined}
-                  className="h-[980px] w-full border-0"
-                  title={node.name}
-                />
-              ) : (
-                <div className="flex h-[600px] flex-col items-center justify-center gap-2 text-zinc-500">
+              {loadError ? (
+                <div className="flex h-[600px] flex-col items-center justify-center gap-3 text-zinc-500">
                   <ShieldAlert className="h-8 w-8 text-amber-500" />
                   <p className="text-sm">Preview unavailable for this item.</p>
-                  {loadError && <p className="max-w-md px-4 text-center text-xs text-zinc-400">{loadError}</p>}
+                  <p className="max-w-md px-4 text-center text-xs text-zinc-400">{loadError}</p>
                 </div>
+              ) : loadingDoc || !docMeta ? (
+                <div className="flex h-[800px] flex-col items-center justify-center gap-3 text-sm text-zinc-500">
+                  <div className="h-7 w-7 animate-spin rounded-full border-2 border-zinc-300 border-t-[#0A84FF]" />
+                  <span>{loadProgress !== null ? `Loading document… ${loadProgress}%` : "Opening document…"}</span>
+                  {loadProgress !== null && (
+                    <div className="h-1 w-56 overflow-hidden rounded-full bg-zinc-200">
+                      <div className="h-full bg-[#0A84FF] transition-all" style={{ width: `${loadProgress}%` }} />
+                    </div>
+                  )}
+                </div>
+              ) : docMeta.kind === "xlsx" && fileData ? (
+                <SpreadsheetView data={fileData} zoom={zoom} onError={setLoadError} />
+              ) : docMeta.kind === "docx" && fileData ? (
+                <DocxView data={fileData} zoom={zoom} onError={setLoadError} />
+              ) : docMeta.kind === "text" ? (
+                <pre
+                  dir="auto"
+                  className="h-[980px] overflow-auto whitespace-pre-wrap p-8 font-mono text-[13px] text-zinc-800"
+                  style={{ userSelect: "none" }}
+                >
+                  {textContent}
+                </pre>
+              ) : docMeta.kind === "image" ? (
+                <div className="flex min-h-[600px] items-center justify-center p-6">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={docMeta.fileUrl} alt={node.name} className="max-h-[900px] max-w-full object-contain" draggable={false} />
+                </div>
+              ) : (
+                <>
+                  {frameLoading && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-sm text-zinc-500">
+                      <div className="h-7 w-7 animate-spin rounded-full border-2 border-zinc-300 border-t-[#0A84FF]" />
+                      <span>Opening document…</span>
+                    </div>
+                  )}
+                  <iframe
+                    src={`${docMeta.fileUrl}#page=${currentPage}&toolbar=0&navpanes=0`}
+                    onLoad={() => setFrameLoading(false)}
+                    className="relative h-[980px] w-full border-0"
+                    title={node.name}
+                  />
+                </>
               )}
 
               {/* Dynamic Watermark Overlay */}
