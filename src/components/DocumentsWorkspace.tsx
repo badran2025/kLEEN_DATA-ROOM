@@ -76,6 +76,14 @@ interface SigRow {
   createdAt: string;
 }
 
+const prefetched = new Set<string>();
+function prefetchDocument(id: string) {
+  if (prefetched.has(id)) return;
+  prefetched.add(id);
+  setTimeout(() => prefetched.delete(id), 4 * 60 * 1000);
+  fetch(`/api/documents/${id}/warm`).catch(() => {});
+}
+
 export function DocumentsWorkspace({
   subTab,
   onChangeSubTab,
@@ -1312,6 +1320,8 @@ export function DocumentsWorkspace({
                             <button
                               type="button"
                               dir="auto"
+                              onMouseEnter={() => !row.isFolder && prefetchDocument(row.id)}
+                              onFocus={() => !row.isFolder && prefetchDocument(row.id)}
                               onClick={() => {
                                 if (row.isFolder) {
                                   onChangeSubTab("all");

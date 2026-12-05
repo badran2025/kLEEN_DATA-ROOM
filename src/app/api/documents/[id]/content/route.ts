@@ -41,7 +41,9 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
     return NextResponse.json({ error: "Access denied" }, { status: 403 });
   }
 
-  const { buffer, contentType, filename } = await getNodeContentBuffer(
+  let content;
+  try {
+    content = await getNodeContentBuffer(
     session.project,
     {
       driveFileId: String(node.driveFileId),
@@ -53,8 +55,17 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
       pageCount: Number(node.pageCount || 4),
       demoContentText: node.demoContentText ? String(node.demoContentText) : null,
     },
+    true,
     true
   );
+  } catch (err) {
+    console.error("[documents/content] failed", id, err);
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Could not load the document from Google Drive" },
+      { status: 502 }
+    );
+  }
+  const { buffer, contentType, filename } = content;
 
   // Log view event
   const logId = uid("log");

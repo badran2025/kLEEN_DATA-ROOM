@@ -87,6 +87,8 @@ export function KleenViewer({
 
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
   const [loadingDoc, setLoadingDoc] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [docKind, setDocKind] = useState<"pdf" | "html" | "other">("pdf");
   const logIdRef = useRef<string | null>(null);
 
   const perm = (node.effectivePermission || "view") as PermissionLevel;
@@ -106,19 +108,28 @@ export function KleenViewer({
     let active = true;
     let objectUrl: string | null = null;
     setLoadingDoc(true);
+    setLoadError(null);
 
     fetch(`/api/documents/${node.id}/content`)
       .then(async (res) => {
-        if (!res.ok) throw new Error("Failed to load document");
+        if (!res.ok) {
+          const j = await res.json().catch(() => null);
+          throw new Error(j?.error || "Failed to load document");
+        }
         logIdRef.current = res.headers.get("X-Kleen-Log-Id");
+        const ct = (res.headers.get("Content-Type") || "").toLowerCase();
+        setDocKind(ct.includes("html") ? "html" : "pdf");
         const blob = await res.blob();
         if (!active) return;
         objectUrl = URL.createObjectURL(blob);
         setPdfBlobUrl(objectUrl);
         setLoadingDoc(false);
       })
-      .catch(() => {
-        if (active) setLoadingDoc(false);
+      .catch((e) => {
+        if (active) {
+          setLoadError(e instanceof Error ? e.message : null);
+          setLoadingDoc(false);
+        }
       });
 
     const interval = setInterval(() => {
@@ -596,7 +607,8 @@ export function KleenViewer({
                 </div>
               ) : pdfBlobUrl ? (
                 <iframe
-                  src={`${pdfBlobUrl}#page=${currentPage}&toolbar=0&navpanes=0`}
+                  src={docKind === "pdf" ? `${pdfBlobUrl}#page=${currentPage}&toolbar=0&navpanes=0` : pdfBlobUrl}
+                  sandbox={docKind === "html" ? "" : undefined}
                   className="h-[980px] w-full border-0"
                   title={node.name}
                 />
@@ -604,6 +616,7 @@ export function KleenViewer({
                 <div className="flex h-[600px] flex-col items-center justify-center gap-2 text-zinc-500">
                   <ShieldAlert className="h-8 w-8 text-amber-500" />
                   <p className="text-sm">Preview unavailable for this item.</p>
+                  {loadError && <p className="max-w-md px-4 text-center text-xs text-zinc-400">{loadError}</p>}
                 </div>
               )}
 

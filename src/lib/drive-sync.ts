@@ -486,7 +486,7 @@ async function runSyncProjectWithGoogleDrive(
   }
 }
 
-export async function getNodeContentBuffer(
+async function fetchNodeContent(
   project: {
     driveAuthMode: string;
     driveServiceAccountJson: string;
@@ -549,4 +549,124 @@ export async function getNodeContentBuffer(
     contentType: "application/pdf",
     filename: node.name.toLowerCase().endsWith(".pdf") ? node.name : `${node.name}.pdf`,
   };
+}
+
+
+// ---- Content cache + Office preview --------------------------------------
+type ContentResult = { buffer: Buffer; contentType: string; filename: string };
+const CONTENT_CACHE = new Map<string, { at: number; size: number; value: ContentResult }>();
+const CONTENT_TTL_MS = 5 * 60 * 1000;
+const CONTENT_MAX_BYTES = 120 * 1024 * 1024;
+const CONTENT_INFLIGHT = new Map<string, Promise<ContentResult>>();
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+function cacheTrim() {
+  let total = 0;
+  for (const v of CONTENT_CACHE.values()) total += v.size;
+  for (const [k, v] of CONTENT_CACHE) {
+    if (total <= CONTENT_MAX_BYTES && Date.now() - v.at < CONTENT_TTL_MS) break;
+    CONTENT_CACHE.delete(k);
+    total -= v.size;
+  }
+}
+
+function escapeHtml(v: string) {
+  return v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+async function docxToHtmlPreview(buffer: Buffer, title: string): Promise<Buffer> {
+  const mammoth = await import("mammoth");
+  const { value } = await mammoth.convertToHtml({ buffer });
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
+<style>body{font:15px/1.65 system-ui,-apple-system,Segoe UI,sans-serif;color:#1f2937;margin:0;padding:48px 56px}
+h1,h2,h3{line-height:1.25}table{border-collapse:collapse}td,th{border:1px solid #d1d5db;padding:6px 10px}img{max-width:100%}</style></head><body>${value}</body></html>`;
+  return Buffer.from(html, "utf8");
+}
+
+const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+export async function xlsxToHtmlPreview(buffer: Buffer, title: string): Promise<Buffer> {
+  const ExcelJS = (await import("exceljs")).default;
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buffer as unknown as ArrayBuffer);
+  const MAX_ROWS = 1500;
+  const MAX_COLS = 40;
+  const cellText = (v: unknown): string => {
+    if (v == null) return "";
+    if (v instanceof Date) return v.toISOString().slice(0, 10);
+    if (typeof v === "object") {
+      const o = v as { text?: string; result?: unknown; richText?: Array<{ text: string }> };
+      if (o.richText) return o.richText.map((r) => r.text).join("");
+      if (o.result !== undefined) return cellText(o.result);
+      if (o.text !== undefined) return String(o.text);
+      return "";
+    }
+    return String(v);
+  };
+  let body = "";
+  wb.eachSheet((ws) => {
+    body += `<h2>${escapeHtml(ws.name)}</h2><table>`;
+    let shown = 0;
+    ws.eachRow({ includeEmpty: false }, (row) => {
+      if (shown >= MAX_ROWS) return;
+      shown++;
+      const cols = Math.min(Math.max(row.cellCount, 1), MAX_COLS);
+      let tr = "";
+      for (let c = 1; c <= cols; c++) tr += `<td>${escapeHtml(cellText(row.getCell(c).value))}</td>`;
+      body += `<tr>${tr}</tr>`;
+    });
+    body += "</table>";
+    if (ws.rowCount > MAX_ROWS) body += `<p class="n">Showing the first ${MAX_ROWS} rows. Download the file for the full sheet.</p>`;
+  });
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
+<style>body{font:13px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;color:#1f2937;margin:0;padding:24px 28px}
+h2{font-size:15px;margin:22px 0 8px}table{border-collapse:collapse}td{border:1px solid #d1d5db;padding:4px 9px;white-space:nowrap}
+tr:first-child td{background:#f3f4f6;font-weight:600}.n{color:#6b7280}</style></head><body>${body}</body></html>`;
+  return Buffer.from(html, "utf8");
+}
+
+export async function getNodeContentBuffer(
+  project: Parameters<typeof fetchNodeContent>[0],
+  node: Parameters<typeof fetchNodeContent>[1],
+  preferPdf = true,
+  forPreview = false
+): Promise<ContentResult> {
+  const key = `${node.driveFileId}:${preferPdf ? "v" : "o"}:${forPreview ? "p" : "d"}`;
+  const hit = CONTENT_CACHE.get(key);
+  if (hit && Date.now() - hit.at < CONTENT_TTL_MS) return hit.value;
+  const running = CONTENT_INFLIGHT.get(key);
+  if (running) return running;
+
+  const job = (async () => {
+    let value = await fetchNodeContent(project, node, preferPdf);
+    const isXlsx = value.contentType === XLSX_MIME || /\.xlsx$/i.test(value.filename);
+    if (forPreview && isXlsx) {
+      try {
+        value = {
+          buffer: await xlsxToHtmlPreview(value.buffer, node.name),
+          contentType: "text/html; charset=utf-8",
+          filename: `${node.name}.html`,
+        };
+      } catch {
+        /* keep the original bytes if conversion fails */
+      }
+    }
+    const isDocx = value.contentType === DOCX_MIME || /\.docx$/i.test(value.filename);
+    if (forPreview && isDocx) {
+      try {
+        value = {
+          buffer: await docxToHtmlPreview(value.buffer, node.name),
+          contentType: "text/html; charset=utf-8",
+          filename: `${node.name}.html`,
+        };
+      } catch {
+        /* keep the original bytes if conversion fails */
+      }
+    }
+    CONTENT_CACHE.set(key, { at: Date.now(), size: value.buffer.length, value });
+    cacheTrim();
+    return value;
+  })().finally(() => CONTENT_INFLIGHT.delete(key));
+  CONTENT_INFLIGHT.set(key, job);
+  return job;
 }
