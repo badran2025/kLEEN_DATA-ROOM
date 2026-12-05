@@ -35,3 +35,14 @@ On an empty database no accounts exist. Set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_P
 4. Click **Save & Sync Now** — Kleen Data Room mirrors your Drive folder in strict **Read-Only Mode** (`drive.readonly`).
 
 See [PROMPT.md](./PROMPT.md) for the full product and interaction specification.
+
+## Security policies (Settings → Security)
+- **Allowed email domains / IP addresses (CIDR)**: enforced at sign-in, invitation acceptance and on every request. Saving a list that would lock out the current admin is rejected.
+- **2-step verification / Email verification**: a 6-digit code is emailed at sign-in (needs `SMTP_USER` / `SMTP_PASS`). Email verification only prompts on devices not trusted in the last 30 days.
+- Invited users get a random password and must set their own (min 10 chars) through the invite link.
+
+## Development
+```bash
+npm run typecheck && npm run lint && npm test
+```
+CI (`.github/workflows/ci.yml`) runs the same checks plus `npm run build` on every push.
