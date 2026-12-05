@@ -32,9 +32,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
     }
 
-    const valid = await bcrypt.compare(password, user.passwordHash);
+    // Invited users have no password until they accept their invitation (empty hash never matches).
+    const valid = user.passwordHash ? await bcrypt.compare(password, user.passwordHash) : false;
     if (!valid) {
-      return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
+      return NextResponse.json(
+        { error: "Invalid email or password. If you were just invited, use the link in your invitation email to set your password." },
+        { status: 401 }
+      );
     }
 
     const project = (projectSlug
