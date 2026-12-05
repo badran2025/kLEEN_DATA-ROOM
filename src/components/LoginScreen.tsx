@@ -10,6 +10,8 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
   const [lang, setLang] = useState<"en" | "ar">("en");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [challengeId, setChallengeId] = useState<string | null>(null);
+  const [code, setCode] = useState("");
 
   const isAr = lang === "ar";
 
@@ -32,9 +34,38 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
         setLoading(false);
         return;
       }
+      if (data.otpRequired) {
+        setChallengeId(data.challengeId);
+        setLoading(false);
+        return;
+      }
       onLoggedIn();
     } catch {
       setError("Network error while signing in.");
+      setLoading(false);
+    }
+  }
+
+  async function handleVerify(e: React.FormEvent) {
+    e.preventDefault();
+    if (!challengeId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/auth/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ challengeId, code }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Verification failed");
+        setLoading(false);
+        return;
+      }
+      onLoggedIn();
+    } catch {
+      setError("Network error while verifying.");
       setLoading(false);
     }
   }
@@ -90,6 +121,45 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
           </p>
         </div>
 
+        {challengeId ? (
+          <form onSubmit={handleVerify} className="space-y-4">
+            <p className="text-center text-xs text-[var(--apple-text-secondary)]">
+              {isAr ? "أرسلنا رمز تحقق مكوّن من 6 أرقام إلى بريدك الإلكتروني." : "We emailed a 6-digit verification code to your address."}
+            </p>
+            <input
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              required
+              autoFocus
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+              placeholder="••••••"
+              className="w-full rounded-xl border border-[var(--apple-border-strong)] bg-[var(--apple-surface)] py-3 text-center text-2xl tracking-[0.5em] outline-none transition focus:border-[#007AFF] focus:ring-2 focus:ring-[#007AFF]/20"
+            />
+            {error && (
+              <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2 text-xs text-red-500">{error}</div>
+            )}
+            <button
+              type="submit"
+              disabled={loading || code.length !== 6}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#007AFF] py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#0066D6] disabled:opacity-60"
+            >
+              {loading ? (isAr ? "جاري التحقق..." : "Verifying...") : isAr ? "تحقق" : "Verify"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setChallengeId(null);
+                setCode("");
+                setError(null);
+              }}
+              className="w-full text-center text-xs text-[var(--apple-text-muted)] hover:underline"
+            >
+              {isAr ? "العودة" : "Back"}
+            </button>
+          </form>
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="mb-1.5 block text-xs font-medium text-[var(--apple-text-secondary)]">
@@ -142,6 +212,7 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
             <ArrowRight className="h-4 w-4" />
           </button>
         </form>
+        )}
 
         <p className="mt-5 border-t border-[var(--apple-border)] pt-4 text-center text-[11px] text-[var(--apple-text-muted)]">
           {isAr

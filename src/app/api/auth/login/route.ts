@@ -1,7 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import bcrypt from "bcryptjs";
-import { getDb, nowIso, uid } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { setSessionCookie } from "@/lib/auth";
+import {
+  evaluateAccessPolicy,
+  getClientIp,
+  isTrustedDevice,
+  otpAvailable,
+  startOtpChallenge,
+  TRUSTED_COOKIE_NAME,
+} from "@/lib/security";
+import { completeSignIn } from "@/lib/signin";
 
 export async function POST(req: NextRequest) {
   try {
@@ -30,7 +40,16 @@ export async function POST(req: NextRequest) {
     const project = (projectSlug
       ? await db.prepare("SELECT * FROM projects WHERE slug = ?").get(projectSlug)
       : await db.prepare("SELECT * FROM projects ORDER BY createdAt ASC LIMIT 1").get()) as
-      | { id: string; slug: string; status: string }
+      | {
+          id: string;
+          slug: string;
+          name: string;
+          status: string;
+          allowedIps: string;
+          allowedDomains: string;
+          twoFactorRequired: number | boolean;
+          emailVerification: number | boolean;
+        }
       | undefined;
 
     if (!project) {
@@ -40,7 +59,16 @@ export async function POST(req: NextRequest) {
     const participation = (await db
       .prepare("SELECT * FROM project_participants WHERE projectId = ? AND userId = ?")
       .get(project.id, user.id)) as
-      | { id: string; groupId: string; status: string; accessEnabled: number; accessStart: string | null; accessEnd: string | null }
+      | {
+          id: string;
+          groupId: string;
+          status: string;
+          accessEnabled: number;
+          accessStart: string | null;
+          accessEnd: string | null;
+          require2fa: number | boolean;
+          allowedIps: string;
+        }
       | undefined;
 
     if (!participation || !participation.accessEnabled) {
@@ -62,7 +90,7 @@ export async function POST(req: NextRequest) {
     }
 
     const group = (await db.prepare("SELECT * FROM groups WHERE id = ?").get(participation.groupId)) as
-      | { id: string; name: string; role: string; accessEnabled: number; isDeleted: number }
+      | { id: string; name: string; role: string; accessEnabled: number; isDeleted: number; require2fa: number | boolean; allowedIps: string }
       | undefined;
 
     if (!group || !group.accessEnabled || group.isDeleted) {
@@ -73,36 +101,42 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "This Data Room is currently closed." }, { status: 403 });
     }
 
-    const now = nowIso();
-    await db.prepare("UPDATE project_participants SET lastSignInAt = ?, status = ?, updatedAt = ? WHERE id = ?").run(
-      now,
-      participation.status === "Invited" ? "Signed in" : participation.status,
-      now,
-      participation.id
-    );
-
-    await db.prepare(
-      "INSERT INTO activity_logs (id, projectId, userId, groupId, actorName, actorEmail, groupName, category, action, description, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-    ).run(
-      uid("log"),
-      project.id,
-      user.id,
-      group.id,
-      `${user.firstName} ${user.lastName}`.trim(),
-      user.email,
-      group.name,
-      "Participants",
-      "Signed in",
-      `Browser session started (${group.name})`,
-      now
-    );
-
-    await setSessionCookie({
-      userId: user.id,
+    const ip = getClientIp(req.headers);
+    const policyError = evaluateAccessPolicy({
       email: user.email,
-      projectId: project.id,
-      viewAsGroupId: null,
+      ip,
+      projectAllowedIps: project.allowedIps,
+      projectAllowedDomains: project.allowedDomains,
+      groupAllowedIps: group.allowedIps,
+      participantAllowedIps: participation.allowedIps,
     });
+    if (policyError) {
+      return NextResponse.json({ error: policyError }, { status: 403 });
+    }
+
+    // 2-step verification (always) or email verification (unknown devices only)
+    const userFull = user as unknown as { twoFactorEnabled?: number | boolean };
+    const needs2fa = Boolean(
+      project.twoFactorRequired || group.require2fa || participation.require2fa || userFull.twoFactorEnabled
+    );
+    const needsEmailVerify = Boolean(project.emailVerification);
+    if (needs2fa || needsEmailVerify) {
+      const jar = await cookies();
+      const trusted = !needs2fa && (await isTrustedDevice(jar.get(TRUSTED_COOKIE_NAME)?.value, user.id));
+      if (!trusted) {
+        if (!otpAvailable()) {
+          return NextResponse.json(
+            { error: "Verification is required but email delivery is not configured. Contact the administrator." },
+            { status: 503 }
+          );
+        }
+        const chal = await startOtpChallenge(user, project.id, project.name);
+        if (!chal.ok) return NextResponse.json({ error: chal.error }, { status: 502 });
+        return NextResponse.json({ otpRequired: true, challengeId: chal.challengeId, email: user.email });
+      }
+    }
+
+    await completeSignIn({ userId: user.id, projectId: project.id, trustDevice: !needs2fa && needsEmailVerify });
 
     return NextResponse.json({ ok: true, projectSlug: project.slug });
   } catch (err) {

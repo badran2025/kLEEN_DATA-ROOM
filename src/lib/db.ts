@@ -72,6 +72,8 @@ const CANONICAL_COLUMNS = [
   "c",
   "category",
   "code",
+  "codeHash",
+  "attempts",
   "company",
   "configJson",
   "content",
@@ -365,7 +367,7 @@ const SCHEMA_STATEMENTS = `
     lastSyncError TEXT,
     autoSyncIntervalMin INTEGER NOT NULL DEFAULT 5,
     exclusionPatterns TEXT NOT NULL DEFAULT '.DS_Store,Thumbs.db,~$',
-    adminEmail TEXT NOT NULL DEFAULT 'ahmed.badran@kleen.sa',
+    adminEmail TEXT NOT NULL DEFAULT '',
     adminPhone TEXT NOT NULL DEFAULT '+966530262716',
     isFavorite INTEGER NOT NULL DEFAULT 1,
     createdAt TEXT NOT NULL,
@@ -641,6 +643,16 @@ const SCHEMA_STATEMENTS = `
     startAt TEXT NOT NULL,
     filtersJson TEXT NOT NULL DEFAULT '{}',
     enabled INTEGER NOT NULL DEFAULT 1,
+    createdAt TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS login_challenges (
+    id TEXT PRIMARY KEY,
+    userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    projectId TEXT NOT NULL,
+    codeHash TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    expiresAt TEXT NOT NULL,
     createdAt TEXT NOT NULL
   );
 

@@ -23,12 +23,10 @@ cp .env.example .env
 npm run dev
 ```
 
-Open `http://localhost:3000`. The SQLite database (`data/kleen.db`) is initialized and seeded automatically on first launch.
+Open `http://localhost:3000`. The database schema is created automatically on first launch.
 
-### Demo Accounts (Password: `kleen2026`)
-- **Administrator:** `ahmed.badran@kleen.sa`
-- **Investor Group:** `investor@partner-capital.sa`
-- **Legal Advisors:** `counsel@legal-advisors.sa`
+### First administrator
+On an empty database no accounts exist. Set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` (min 12 chars) before the first launch to create the initial administrator, then remove `SEED_ADMIN_PASSWORD` from the environment.
 
 ## Connecting Your Real Google Drive Folder
 1. Sign in as Administrator and go to **Settings → Google Drive Sync**.

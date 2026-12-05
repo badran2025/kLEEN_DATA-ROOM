@@ -17,6 +17,10 @@ export interface SendInviteEmailOptions {
  * - Gmail (by providing SMTP_USER and SMTP_PASS)
  * - Custom SMTP server (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_SECURE)
  */
+export function smtpConfigured(): boolean {
+  return Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
+}
+
 function getTransporter() {
   const host = process.env.SMTP_HOST || "smtp.gmail.com";
   const port = Number(process.env.SMTP_PORT || 465);
@@ -163,5 +167,34 @@ export async function sendParticipantInviteEmail(opts: SendInviteEmailOptions): 
     const errorMessage = err instanceof Error ? err.message : String(err);
     console.error(`[Email] Failed to send email to ${opts.recipientEmail}:`, errorMessage);
     return { ok: false, error: errorMessage };
+  }
+}
+
+export async function sendOtpEmail(opts: {
+  recipientEmail: string;
+  recipientName: string;
+  projectName: string;
+  code: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const transporter = getTransporter();
+    if (!transporter) return { ok: false, error: "SMTP_NOT_CONFIGURED" };
+    const from = process.env.SMTP_FROM || `"${opts.projectName} Data Room" <${process.env.SMTP_USER}>`;
+    await transporter.sendMail({
+      from,
+      to: opts.recipientEmail,
+      subject: `رمز التحقق | Verification code: ${opts.code}`,
+      html: `<div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;max-width:480px;margin:auto;padding:24px;border:1px solid #e5e7eb;border-radius:14px">
+        <h2 style="margin:0 0 12px;color:#111827">${opts.projectName} Data Room</h2>
+        <p style="color:#374151;font-size:14px">رمز التحقق الخاص بك / Your verification code:</p>
+        <div style="font-size:32px;letter-spacing:8px;font-weight:700;color:#007aff;text-align:center;margin:18px 0">${opts.code}</div>
+        <p style="color:#6b7280;font-size:12px">صالح لمدة 10 دقائق. لا تشاركه مع أحد. / Valid for 10 minutes. Never share it.</p>
+      </div>`,
+    });
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error("[Email] Failed to send OTP:", msg);
+    return { ok: false, error: msg };
   }
 }

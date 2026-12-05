@@ -1,6 +1,7 @@
 import { SignJWT, jwtVerify } from "jose";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { getDb, plain } from "./db";
+import { evaluateAccessPolicy, getClientIp } from "./security";
 import type { GroupDto, ProjectDto, UserDto } from "./types";
 
 const SESSION_COOKIE = "kleen_vdr_session";
@@ -138,6 +139,19 @@ export async function getCurrentSession() {
   if (!actualGroupRow || toBool(actualGroupRow.isDeleted)) return null;
 
   const actualGroup = mapGroup(plain(actualGroupRow));
+
+  // Enforce allowed domains / IP allowlists on every request, not only at sign-in.
+  const hdrs = await headers();
+  const policyError = evaluateAccessPolicy({
+    email: String(userRow.email),
+    ip: getClientIp(hdrs),
+    projectAllowedIps: String(projectRow.allowedIps || ""),
+    projectAllowedDomains: String(projectRow.allowedDomains || ""),
+    groupAllowedIps: String(actualGroupRow.allowedIps || ""),
+    participantAllowedIps: String(partRow.allowedIps || ""),
+  });
+  if (policyError) return null;
+
   let effectiveGroup = actualGroup;
   let isViewingAs = false;
 

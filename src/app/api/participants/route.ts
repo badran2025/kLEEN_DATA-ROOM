@@ -132,7 +132,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Group and at least one email are required" }, { status: 400 });
     }
 
-    const passwordToUse = customPassword || "kleen2026";
+    // Never use a known default: invitees get an unguessable random password and set their own via the invite link.
+    const passwordToUse = customPassword || crypto.randomBytes(24).toString("hex");
     const defaultHash = await bcrypt.hash(passwordToUse, 10);
     let addedCount = 0;
     const invites: Array<{ email: string; fullName: string; inviteToken: string }> = [];

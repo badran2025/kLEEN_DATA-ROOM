@@ -172,6 +172,9 @@ export function SettingsView({
       showToast(msg);
       onRefreshSession();
       loadMeta();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      showToast(err.error || "Could not save settings");
     }
   }
 

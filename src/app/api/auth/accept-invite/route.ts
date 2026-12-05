@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { getDb, nowIso, uid } from "@/lib/db";
 import { setSessionCookie } from "@/lib/auth";
+import { evaluateAccessPolicy, getClientIp } from "@/lib/security";
 
 export async function GET(req: NextRequest) {
   const token = req.nextUrl.searchParams.get("token") || "";
@@ -60,8 +61,8 @@ export async function POST(req: NextRequest) {
   const firstName = body.firstName ? String(body.firstName).trim() : null;
   const lastName = body.lastName ? String(body.lastName).trim() : null;
 
-  if (!token || password.length < 6) {
-    return NextResponse.json({ error: "Password must be at least 6 characters." }, { status: 400 });
+  if (!token || password.length < 10) {
+    return NextResponse.json({ error: "Password must be at least 10 characters." }, { status: 400 });
   }
 
   const db = await getDb();
@@ -103,6 +104,25 @@ export async function POST(req: NextRequest) {
   if (row.accessEnd && new Date(row.accessEnd).getTime() < nowMs) {
     return NextResponse.json({ error: "Your access period has expired." }, { status: 403 });
   }
+
+  const policyRow = (await db
+    .prepare(
+      `SELECT p.allowedIps as pIps, p.allowedDomains, g.allowedIps as gIps, pp.allowedIps as ppIps
+       FROM project_participants pp
+       JOIN projects p ON p.id = pp.projectId
+       JOIN groups g ON g.id = pp.groupId
+       WHERE pp.id = ?`
+    )
+    .get(row.partId)) as Record<string, unknown> | undefined;
+  const policyError = evaluateAccessPolicy({
+    email: row.email,
+    ip: getClientIp(req.headers),
+    projectAllowedIps: String(policyRow?.pIps || ""),
+    projectAllowedDomains: String(policyRow?.allowedDomains || ""),
+    groupAllowedIps: String(policyRow?.gIps || ""),
+    participantAllowedIps: String(policyRow?.ppIps || ""),
+  });
+  if (policyError) return NextResponse.json({ error: policyError }, { status: 403 });
 
   const now = nowIso();
   const hash = await bcrypt.hash(password, 10);
