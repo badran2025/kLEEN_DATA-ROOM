@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth";
 import { getDb, nowIso, plain, uid } from "@/lib/db";
 import { getNodeContentBuffer } from "@/lib/drive-sync";
+import { toMirrorNode } from "@/lib/file-mirror";
 import { applyWatermarkToPdf } from "@/lib/pdf-utils";
 import { canDownloadOriginal, canDownloadPdf, resolveEffectivePermission } from "@/lib/permissions";
 
@@ -44,16 +45,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
   const preferPdf = format !== "original";
   const { buffer, contentType, filename } = await getNodeContentBuffer(
     session.project,
-    {
-      driveFileId: String(node.driveFileId),
-      name: String(node.name),
-      mimeType: String(node.mimeType),
-      dotIndex: String(node.dotIndex),
-      category: String(node.category),
-      sizeBytes: Number(node.sizeBytes || 0),
-      pageCount: Number(node.pageCount || 4),
-      demoContentText: node.demoContentText ? String(node.demoContentText) : null,
-    },
+    toMirrorNode(node),
     preferPdf
   );
 

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { google } from "googleapis";
+import { oauthConsentUrl } from "@/lib/google-drive-rest";
 import { getCurrentSession } from "@/lib/auth";
 
 export async function GET() {
@@ -22,13 +22,7 @@ export async function GET() {
     );
   }
 
-  const oauth2Client = new google.auth.OAuth2(clientId, clientSecret, redirectUri);
-  const url = oauth2Client.generateAuthUrl({
-    access_type: "offline",
-    prompt: "consent",
-    scope: ["https://www.googleapis.com/auth/drive.readonly"],
-    state: session.project.id,
-  });
+  const url = oauthConsentUrl(clientId, redirectUri, session.project.id);
 
   return NextResponse.redirect(url);
 }
