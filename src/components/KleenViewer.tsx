@@ -118,7 +118,12 @@ export function KleenViewer({
         }
         logIdRef.current = res.headers.get("X-Kleen-Log-Id");
         const ct = (res.headers.get("Content-Type") || "").toLowerCase();
-        setDocKind(ct.includes("html") ? "html" : "pdf");
+        if (ct.includes("html")) setDocKind("html");
+        else if (ct.includes("pdf") || ct.startsWith("image/") || ct.startsWith("text/")) setDocKind("pdf");
+        else {
+          setDocKind("other");
+          throw new Error("This file type can't be previewed here. Use Download to open it.");
+        }
         const blob = await res.blob();
         if (!active) return;
         objectUrl = URL.createObjectURL(blob);

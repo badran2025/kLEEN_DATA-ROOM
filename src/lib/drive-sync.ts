@@ -486,6 +486,8 @@ async function runSyncProjectWithGoogleDrive(
   }
 }
 
+const DRIVE_DOWNLOAD_BUDGET_MS = 24_000;
+
 async function fetchNodeContent(
   project: {
     driveAuthMode: string;
@@ -525,10 +527,19 @@ async function fetchNodeContent(
 
       const res = await drive.files.get(
         { fileId: node.driveFileId, alt: "media", supportsAllDrives: true },
-        { responseType: "arraybuffer" }
+        { responseType: "stream", signal: AbortSignal.timeout(DRIVE_DOWNLOAD_BUDGET_MS) }
       );
+      const chunks: Buffer[] = [];
+      try {
+        for await (const chunk of res.data as AsyncIterable<Buffer>) chunks.push(Buffer.from(chunk));
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError" || (err as Error)?.name === "TimeoutError") {
+          throw new Error("Google Drive took too long to deliver this file. Try again, or use Download.");
+        }
+        throw err;
+      }
       return {
-        buffer: Buffer.from(res.data as ArrayBuffer),
+        buffer: Buffer.concat(chunks),
         contentType: node.mimeType || "application/octet-stream",
         filename: node.name,
       };
@@ -583,6 +594,7 @@ h1,h2,h3{line-height:1.25}table{border-collapse:collapse}td,th{border:1px solid 
   return Buffer.from(html, "utf8");
 }
 
+const MAX_SHEET_PREVIEW_BYTES = 8 * 1024 * 1024;
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 export async function xlsxToHtmlPreview(buffer: Buffer, title: string): Promise<Buffer> {
@@ -638,6 +650,9 @@ export async function getNodeContentBuffer(
   if (running) return running;
 
   const job = (async () => {
+    if (forPreview && node.sizeBytes > MAX_SHEET_PREVIEW_BYTES && (node.mimeType === XLSX_MIME || /\.xlsx$/i.test(node.name))) {
+      throw new Error(`This spreadsheet is large (${(node.sizeBytes / 1048576).toFixed(0)} MB) and cannot be previewed. Use Download to open it.`);
+    }
     let value = await fetchNodeContent(project, node, preferPdf);
     const isXlsx = value.contentType === XLSX_MIME || /\.xlsx$/i.test(value.filename);
     if (forPreview && isXlsx) {
@@ -647,8 +662,9 @@ export async function getNodeContentBuffer(
           contentType: "text/html; charset=utf-8",
           filename: `${node.name}.html`,
         };
-      } catch {
-        /* keep the original bytes if conversion fails */
+      } catch (err) {
+        console.error("[preview] xlsx conversion failed", err);
+        throw new Error("This spreadsheet could not be previewed. Use Download to open it.");
       }
     }
     const isDocx = value.contentType === DOCX_MIME || /\.docx$/i.test(value.filename);
@@ -659,8 +675,9 @@ export async function getNodeContentBuffer(
           contentType: "text/html; charset=utf-8",
           filename: `${node.name}.html`,
         };
-      } catch {
-        /* keep the original bytes if conversion fails */
+      } catch (err) {
+        console.error("[preview] docx conversion failed", err);
+        throw new Error("This Word document could not be previewed. Use Download to open it.");
       }
     }
     CONTENT_CACHE.set(key, { at: Date.now(), size: value.buffer.length, value });
