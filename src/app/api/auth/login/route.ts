@@ -12,6 +12,7 @@ import {
   TRUSTED_COOKIE_NAME,
 } from "@/lib/security";
 import { completeSignIn } from "@/lib/signin";
+import { clearLoginFailures, loginLockMinutes, recordLoginFailure } from "@/lib/rate-limit";
 
 export async function POST(req: NextRequest) {
   try {
@@ -24,22 +25,35 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Email and password are required." }, { status: 400 });
     }
 
+    const clientIp = getClientIp(req.headers);
+    const waitMinutes = await loginLockMinutes(email, clientIp);
+    if (waitMinutes > 0) {
+      return NextResponse.json(
+        { error: `Too many failed attempts. Try again in ${waitMinutes} minute${waitMinutes === 1 ? "" : "s"}.` },
+        { status: 429 }
+      );
+    }
+
     const db = await getDb();
     const user = (await db.prepare("SELECT * FROM users WHERE email = ?").get(email)) as
       | { id: string; email: string; passwordHash: string; firstName: string; lastName: string }
       | undefined;
     if (!user) {
+      await recordLoginFailure(email, clientIp);
       return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
     }
 
     // Invited users have no password until they accept their invitation (empty hash never matches).
     const valid = user.passwordHash ? await bcrypt.compare(password, user.passwordHash) : false;
     if (!valid) {
+      await recordLoginFailure(email, clientIp);
       return NextResponse.json(
         { error: "Invalid email or password. If you were just invited, use the link in your invitation email to set your password." },
         { status: 401 }
       );
     }
+
+    await clearLoginFailures(email);
 
     const project = (projectSlug
       ? await db.prepare("SELECT * FROM projects WHERE slug = ?").get(projectSlug)
@@ -105,7 +119,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "This Data Room is currently closed." }, { status: 403 });
     }
 
-    const ip = getClientIp(req.headers);
+    const ip = clientIp;
     const policyError = evaluateAccessPolicy({
       email: user.email,
       ip,

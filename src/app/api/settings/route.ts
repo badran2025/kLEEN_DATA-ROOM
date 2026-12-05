@@ -187,6 +187,14 @@ export async function PATCH(req: NextRequest) {
   if (body.scope === "project-fields") {
     const allowed: Record<string, unknown> = body.fields || {};
 
+    if (typeof allowed.name === "string") {
+      const cleaned = allowed.name.trim().replace(/\s+/g, " ");
+      if (cleaned.length < 2 || cleaned.length > 80) {
+        return NextResponse.json({ error: "Project name must be between 2 and 80 characters." }, { status: 400 });
+      }
+      allowed.name = cleaned;
+    }
+
     // Lockout guards: never let an admin save a policy that would block themselves.
     if ((allowed.twoFactorRequired || allowed.emailVerification) && !otpAvailable()) {
       return NextResponse.json(

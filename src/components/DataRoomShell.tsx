@@ -1,5 +1,6 @@
 "use client";
 
+import { QuotePopup } from "./QuotePopup";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   LayoutDashboard,
@@ -147,13 +148,15 @@ export function DataRoomShell({
 
   async function handleQuickSync() {
     setSyncingTop(true);
-    await fetch("/api/drive/sync", {
+    const res = await fetch("/api/drive/sync", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "sync" }),
     });
     setSyncingTop(false);
     await onReloadSession();
+    // Let open views (e.g. Documents) refresh their data after a successful sync.
+    if (res.ok) window.dispatchEvent(new Event("kleen:drive-synced"));
   }
 
   async function handleSignOut() {
@@ -165,6 +168,8 @@ export function DataRoomShell({
 
   return (
     <div dir={uiLang === "ar" ? "rtl" : "ltr"} className="flex h-screen flex-col overflow-hidden bg-[var(--apple-bg)]">
+      <QuotePopup firstName={user.firstName} />
+
       {/* View As Banner */}
       {session.isViewingAs && (
         <div className="flex items-center justify-between bg-[#007AFF] px-4 py-1.5 text-xs font-medium text-white">
@@ -411,10 +416,12 @@ export function DataRoomShell({
                 <button
                   type="button"
                   onClick={handleQuickSync}
-                  className="hidden sm:flex items-center gap-1.5 rounded-full border border-[var(--apple-border)] bg-[var(--apple-surface)] px-3 py-1 text-[11px] font-medium hover:bg-[var(--apple-hover)]"
+                  disabled={syncingTop}
+                  title={project.lastSyncedAt ? `Last synced: ${new Date(project.lastSyncedAt).toLocaleString()}` : "Sync with Google Drive"}
+                  className="flex items-center gap-1.5 rounded-full border border-[var(--apple-border)] bg-[var(--apple-surface)] px-3 py-1 text-[11px] font-medium hover:bg-[var(--apple-hover)]"
                 >
                   <Cloud className="h-3.5 w-3.5 text-[#007AFF]" />
-                  <span>{project.driveAuthMode === "demo" ? "Demo Mirror" : "Drive Synced"}</span>
+                  <span className="hidden sm:inline">{project.driveAuthMode === "demo" ? "Demo Mirror" : "Drive Synced"}</span>
                   <RefreshCw className={`h-3 w-3 ${syncingTop ? "animate-spin" : ""}`} />
                 </button>
               )}

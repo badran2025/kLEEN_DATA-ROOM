@@ -40,6 +40,11 @@
   box-sizing: border-box;
 }
 
+/* Slightly larger base size: every rem-based font, icon and spacing scales together. */
+html {
+  font-size: 110%;
+}
+
 html,
 body {
   margin: 0;
@@ -86,4 +91,19 @@ body {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(128, 128, 136, 0.5);
+}
+
+/* Welcome quote popup */
+@keyframes kleen-quote-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes kleen-quote-rise {
+  from { opacity: 0; transform: translateY(18px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.kleen-quote-backdrop { animation: kleen-quote-fade 0.35s ease-out both; }
+.kleen-quote-card { animation: kleen-quote-rise 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both; }
+@media (prefers-reduced-motion: reduce) {
+  .kleen-quote-backdrop, .kleen-quote-card { animation: none; }
 }

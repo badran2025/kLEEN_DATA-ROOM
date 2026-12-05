@@ -6,6 +6,7 @@ import { LoginScreen } from "@/components/LoginScreen";
 import { InviteAcceptScreen } from "@/components/InviteAcceptScreen";
 import { DataRoomShell } from "@/components/DataRoomShell";
 import { KleenLogo } from "@/components/KleenLogo";
+import { armWelcomeQuote } from "@/components/QuotePopup";
 
 export default function HomePage() {
   const [session, setSession] = useState<SessionResponse | null>(null);
@@ -40,6 +41,7 @@ export default function HomePage() {
       <InviteAcceptScreen
         token={inviteToken}
         onAccepted={() => {
+          armWelcomeQuote();
           window.history.replaceState({}, "", "/");
           setInviteToken(null);
           setLoading(true);
@@ -65,7 +67,14 @@ export default function HomePage() {
   }
 
   if (!session?.authenticated) {
-    return <LoginScreen onLoggedIn={loadSession} />;
+    return (
+      <LoginScreen
+        onLoggedIn={() => {
+          armWelcomeQuote();
+          loadSession();
+        }}
+      />
+    );
   }
 
   return (
