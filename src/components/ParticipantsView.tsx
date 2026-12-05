@@ -100,6 +100,7 @@ export function ParticipantsView({
   const [invAllowedIpEnabled, setInvAllowedIpEnabled] = useState(false);
   const [invAllowedIps, setInvAllowedIps] = useState("");
   const [generatedInvites, setGeneratedInvites] = useState<Array<{ email: string; fullName: string; inviteToken: string }>>([]);
+  const [inviting, setInviting] = useState(false);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const [availableTerms, setAvailableTerms] = useState<Array<{ id: string; title: string; assignedGroupIds: string; enabled: boolean; content?: string }>>([]);
   const [selectedTermsIds, setSelectedTermsIds] = useState<string[]>([]);
@@ -166,39 +167,45 @@ export function ParticipantsView({
 
   async function submitInvite(e: React.FormEvent) {
     e.preventDefault();
+    if (inviting) return;
     const list = getParsedInviteEntries();
     if (list.length === 0) return;
 
-    const res = await fetch("/api/participants", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "add-participants",
-        groupId: invGroupId,
-        entries: list,
-        invitationLanguage: invLang,
-        docNotifications: invNotify,
-        initialPassword: invPassword,
-        accessEnabled: invAccessEnabled,
-        accessStart: invStartCustom && invStartDate ? new Date(invStartDate).toISOString() : null,
-        accessEnd: invEndCustom && invEndDate ? new Date(invEndDate).toISOString() : null,
-        require2fa: invRequire2fa,
-        allowedIps: invAllowedIpEnabled ? invAllowedIps : "",
-        assignedTermsIds: selectedTermsIds,
-      }),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      setShowInviteModal(false);
-      resetInviteWizard();
-      setGeneratedInvites(data.invites || []);
-      if (data.sentEmailsCount > 0) {
-        showToast(`Invited ${list.length} participant(s) & sent email notifications`);
-      } else {
-        showToast(`Invited ${list.length} participant(s) — invitation links ready`);
+    setInviting(true);
+    try {
+      const res = await fetch("/api/participants", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "add-participants",
+          groupId: invGroupId,
+          entries: list,
+          invitationLanguage: invLang,
+          docNotifications: invNotify,
+          initialPassword: invPassword,
+          accessEnabled: invAccessEnabled,
+          accessStart: invStartCustom && invStartDate ? new Date(invStartDate).toISOString() : null,
+          accessEnd: invEndCustom && invEndDate ? new Date(invEndDate).toISOString() : null,
+          require2fa: invRequire2fa,
+          allowedIps: invAllowedIpEnabled ? invAllowedIps : "",
+          assignedTermsIds: selectedTermsIds,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setShowInviteModal(false);
+        resetInviteWizard();
+        setGeneratedInvites(data.invites || []);
+        if (data.sentEmailsCount > 0) {
+          showToast(`Invited ${list.length} participant(s) & sent email notifications`);
+        } else {
+          showToast(`Invited ${list.length} participant(s) — invitation links ready`);
+        }
+        await loadParticipants();
+        onRefreshSession();
       }
-      await loadParticipants();
-      onRefreshSession();
+    } finally {
+      setInviting(false);
     }
   }
 
@@ -755,6 +762,25 @@ export function ParticipantsView({
                                   const r = await fetch("/api/participants", {
                                     method: "POST",
                                     headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({ action: "resend-invite", participantId: m.id, copyOnly: true }),
+                                  });
+                                  if (r.ok) {
+                                    const d = await r.json();
+                                    const url = `${window.location.origin}/?invite=${d.inviteToken}`;
+                                    navigator.clipboard?.writeText(url);
+                                    showToast(`Copied invite link for ${d.email}`);
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[var(--apple-border)] px-2 py-1 text-[10px] font-medium text-[#007AFF] hover:bg-[var(--apple-selected)]"
+                              >
+                                <Copy className="h-3 w-3" /> Copy invite
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const r = await fetch("/api/participants", {
+                                    method: "POST",
+                                    headers: { "Content-Type": "application/json" },
                                     body: JSON.stringify({ action: "resend-invite", participantId: m.id }),
                                   });
                                   if (r.ok) {
@@ -762,15 +788,15 @@ export function ParticipantsView({
                                     const url = `${window.location.origin}/?invite=${d.inviteToken}`;
                                     navigator.clipboard?.writeText(url);
                                     if (d.emailSent) {
-                                      showToast(`Sent invitation email to ${d.email} & copied link`);
+                                      showToast(`Resent invitation email to ${d.email}`);
                                     } else {
-                                      showToast(`Copied invite link for ${d.email}`);
+                                      showToast(`New invite link copied for ${d.email}`);
                                     }
                                   }
                                 }}
-                                className="inline-flex items-center gap-1 rounded-lg border border-[var(--apple-border)] px-2 py-1 text-[10px] font-medium text-[#007AFF] hover:bg-[var(--apple-selected)]"
+                                className="inline-flex items-center gap-1 rounded-lg border border-[var(--apple-border)] px-2 py-1 text-[10px] font-medium text-[var(--apple-text-secondary)] hover:bg-[var(--apple-bg)]"
                               >
-                                <Copy className="h-3 w-3" /> Copy invite
+                                <Mail className="h-3 w-3" /> Resend
                               </button>
                               <button
                                 type="button"
@@ -1205,8 +1231,12 @@ export function ParticipantsView({
                   >
                     ← Back
                   </button>
-                  <button type="submit" className="rounded-xl bg-[#007AFF] px-4 py-2 font-semibold text-white">
-                    Add & Generate Invite Link
+                  <button
+                    type="submit"
+                    disabled={inviting}
+                    className="rounded-xl bg-[#007AFF] px-4 py-2 font-semibold text-white disabled:opacity-50"
+                  >
+                    {inviting ? "Sending..." : "Add & Generate Invite Link"}
                   </button>
                 </div>
               </div>

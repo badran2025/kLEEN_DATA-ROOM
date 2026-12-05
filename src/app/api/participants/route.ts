@@ -258,25 +258,36 @@ export async function POST(req: NextRequest) {
   }
 
   if (body.action === "resend-invite" && body.participantId) {
-    const inviteToken = crypto.randomBytes(18).toString("hex");
-    await db.prepare("UPDATE project_participants SET inviteToken = ?, updatedAt = ? WHERE id = ? AND projectId = ?").run(
-      inviteToken,
-      now,
-      String(body.participantId),
-      session.project.id
-    );
+    const pid = String(body.participantId);
+    const copyOnly = Boolean(body.copyOnly);
     const row = (await db
       .prepare(
         `SELECT pp.*, u.email, u.firstName, u.lastName, g.name as groupName 
          FROM project_participants pp 
          JOIN users u ON u.id = pp.userId 
          LEFT JOIN groups g ON g.id = pp.groupId
-         WHERE pp.id = ?`
+         WHERE pp.id = ? AND pp.projectId = ?`
       )
-      .get(String(body.participantId))) as Record<string, unknown> | undefined;
+      .get(pid, session.project.id)) as Record<string, unknown> | undefined;
+
+    if (!row) {
+      return NextResponse.json({ error: "Participant not found" }, { status: 404 });
+    }
+
+    const existingToken = row.inviteToken ? String(row.inviteToken) : "";
+    const inviteToken = copyOnly && existingToken ? existingToken : crypto.randomBytes(18).toString("hex");
+
+    if (!copyOnly || !existingToken) {
+      await db.prepare("UPDATE project_participants SET inviteToken = ?, updatedAt = ? WHERE id = ? AND projectId = ?").run(
+        inviteToken,
+        now,
+        pid,
+        session.project.id
+      );
+    }
 
     let emailSent = false;
-    if (row) {
+    if (!copyOnly) {
       const inviteUrl = `${req.nextUrl.origin}/?invite=${inviteToken}`;
       const sendRes = await sendParticipantInviteEmail({
         recipientEmail: String(row.email),
@@ -291,7 +302,7 @@ export async function POST(req: NextRequest) {
       emailSent = sendRes.ok;
     }
 
-    return NextResponse.json({ ok: true, inviteToken, email: row ? String(row.email) : "", emailSent });
+    return NextResponse.json({ ok: true, inviteToken, email: String(row.email), emailSent });
   }
 
   return NextResponse.json({ error: "Invalid action" }, { status: 400 });
