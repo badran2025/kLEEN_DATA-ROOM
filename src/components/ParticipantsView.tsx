@@ -90,7 +90,6 @@ export function ParticipantsView({
   const [invGroupId, setInvGroupId] = useState("");
   const [invLang, setInvLang] = useState(INVITATION_LANGUAGES[0]);
   const [invNotify, setInvNotify] = useState(true);
-  const [invPassword, setInvPassword] = useState("");
   const [invAccessEnabled, setInvAccessEnabled] = useState(true);
   const [invStartCustom, setInvStartCustom] = useState(false);
   const [invStartDate, setInvStartDate] = useState("");
@@ -153,7 +152,6 @@ export function ParticipantsView({
     setInvEmails("");
     setSpecifyFullNames(false);
     setNamedRows([{ email: "", fullName: "" }]);
-    setInvPassword("");
     setInvAccessEnabled(true);
     setInvStartCustom(false);
     setInvStartDate("");
@@ -182,7 +180,6 @@ export function ParticipantsView({
           entries: list,
           invitationLanguage: invLang,
           docNotifications: invNotify,
-          initialPassword: invPassword,
           accessEnabled: invAccessEnabled,
           accessStart: invStartCustom && invStartDate ? new Date(invStartDate).toISOString() : null,
           accessEnd: invEndCustom && invEndDate ? new Date(invEndDate).toISOString() : null,
@@ -1011,20 +1008,8 @@ export function ParticipantsView({
                   </div>
                 </div>
 
-                <div>
-                  <label className="mb-1 block font-medium">
-                    Initial Password <span className="font-normal text-[var(--apple-text-muted)]">(optional)</span>
-                  </label>
-                  <input
-                    type="password"
-                    value={invPassword}
-                    onChange={(e) => setInvPassword(e.target.value)}
-                    placeholder="Set a temporary password, or leave empty to let participant choose via invite link"
-                    className="w-full rounded-xl border border-[var(--apple-border-strong)] bg-[var(--apple-bg)] px-3 py-2"
-                  />
-                  <div className="mt-1 text-[11px] text-[var(--apple-text-muted)]">
-                    If left empty, the participant will set their own password through the invite link.
-                  </div>
+                <div className="rounded-xl border border-[var(--apple-border)] bg-[var(--apple-bg)] px-3 py-2 text-[11px] text-[var(--apple-text-muted)]">
+                  Participants have no password until they accept the invitation. They must choose their own personal password through the invite link before they can sign in.
                 </div>
 
                 <label className="flex items-center justify-between pt-1">

@@ -48,8 +48,8 @@ export function InviteAcceptScreen({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters.");
+    if (password.length < 10) {
+      setError("Password must be at least 10 characters.");
       return;
     }
     if (password !== confirm) {
@@ -145,10 +145,10 @@ export function InviteAcceptScreen({
                 <input
                   type="password"
                   required
-                  minLength={6}
+                  minLength={10}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 6 characters"
+                  placeholder="Minimum 10 characters"
                   className="w-full rounded-xl border border-[var(--apple-border-strong)] bg-[var(--apple-surface)] py-2 pr-3 pl-8 outline-none focus:border-[#007AFF]"
                 />
               </div>
@@ -159,7 +159,7 @@ export function InviteAcceptScreen({
               <input
                 type="password"
                 required
-                minLength={6}
+                minLength={10}
                 value={confirm}
                 onChange={(e) => setConfirm(e.target.value)}
                 className="w-full rounded-xl border border-[var(--apple-border-strong)] bg-[var(--apple-surface)] px-3 py-2 outline-none focus:border-[#007AFF]"

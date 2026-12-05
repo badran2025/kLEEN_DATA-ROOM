@@ -4,6 +4,7 @@ import { getCurrentSession } from "@/lib/auth";
 import { getDb, nowIso, plain, uid } from "@/lib/db";
 import { generateAcceptedTermsPdf } from "@/lib/pdf-utils";
 import { renderNdaText } from "@/lib/nda-template";
+import { domainAllowed, getClientIp, ipAllowed, otpAvailable } from "@/lib/security";
 
 export async function GET(req: NextRequest) {
   const session = await getCurrentSession();
@@ -185,6 +186,26 @@ export async function PATCH(req: NextRequest) {
 
   if (body.scope === "project-fields") {
     const allowed: Record<string, unknown> = body.fields || {};
+
+    // Lockout guards: never let an admin save a policy that would block themselves.
+    if ((allowed.twoFactorRequired || allowed.emailVerification) && !otpAvailable()) {
+      return NextResponse.json(
+        { error: "Configure SMTP (SMTP_USER / SMTP_PASS) before enabling verification codes." },
+        { status: 400 }
+      );
+    }
+    if (typeof allowed.allowedIps === "string" && !ipAllowed(getClientIp(req.headers), allowed.allowedIps)) {
+      return NextResponse.json(
+        { error: "Your current IP address is not in this list. Add it first to avoid locking yourself out." },
+        { status: 400 }
+      );
+    }
+    if (typeof allowed.allowedDomains === "string" && !domainAllowed(session.user.email, allowed.allowedDomains)) {
+      return NextResponse.json(
+        { error: "Your own email domain must be included in the allowed domains." },
+        { status: 400 }
+      );
+    }
     const sets: string[] = [];
     const params: Array<string | number | null> = [];
     const boolCols = new Set([

@@ -23,12 +23,10 @@ cp .env.example .env
 npm run dev
 ```
 
-Open `http://localhost:3000`. The SQLite database (`data/kleen.db`) is initialized and seeded automatically on first launch.
+Open `http://localhost:3000`. The database schema is created automatically on first launch.
 
-### Demo Accounts (Password: `kleen2026`)
-- **Administrator:** `ahmed.badran@kleen.sa`
-- **Investor Group:** `investor@partner-capital.sa`
-- **Legal Advisors:** `counsel@legal-advisors.sa`
+### First administrator
+On an empty database no accounts exist. Set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` (min 12 chars) before the first launch to create the initial administrator, then remove `SEED_ADMIN_PASSWORD` from the environment.
 
 ## Connecting Your Real Google Drive Folder
 1. Sign in as Administrator and go to **Settings → Google Drive Sync**.
@@ -37,3 +35,14 @@ Open `http://localhost:3000`. The SQLite database (`data/kleen.db`) is initializ
 4. Click **Save & Sync Now** — Kleen Data Room mirrors your Drive folder in strict **Read-Only Mode** (`drive.readonly`).
 
 See [PROMPT.md](./PROMPT.md) for the full product and interaction specification.
+
+## Security policies (Settings → Security)
+- **Allowed email domains / IP addresses (CIDR)**: enforced at sign-in, invitation acceptance and on every request. Saving a list that would lock out the current admin is rejected.
+- **2-step verification / Email verification**: a 6-digit code is emailed at sign-in (needs `SMTP_USER` / `SMTP_PASS`). Email verification only prompts on devices not trusted in the last 30 days.
+- Invited users have no password at all: they cannot sign in until they choose their own (min 10 chars) through the invite link.
+
+## Development
+```bash
+npm run typecheck && npm run lint && npm test
+```
+CI (`.github/workflows/ci.yml`) runs the same checks plus `npm run build` on every push.

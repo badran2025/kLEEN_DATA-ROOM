@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
-import bcrypt from "bcryptjs";
 import * as XLSX from "xlsx";
 import { getCurrentSession, mapGroup } from "@/lib/auth";
 import { getDb, nowIso, plain, uid } from "@/lib/db";
@@ -126,14 +125,13 @@ export async function POST(req: NextRequest) {
     const accessEnd = body.accessEnd ? String(body.accessEnd) : null;
     const require2fa = body.require2fa ? 1 : 0;
     const allowedIps = String(body.allowedIps || "");
-    const customPassword = body.initialPassword ? String(body.initialPassword).trim() : "";
 
     if (!groupId || entries.length === 0) {
       return NextResponse.json({ error: "Group and at least one email are required" }, { status: 400 });
     }
 
-    const passwordToUse = customPassword || "kleen2026";
-    const defaultHash = await bcrypt.hash(passwordToUse, 10);
+    // Invitees have NO password: an empty hash can never match, so they must set their own via the invite link.
+    const noPasswordHash = "";
     let addedCount = 0;
     const invites: Array<{ email: string; fullName: string; inviteToken: string }> = [];
 
@@ -150,7 +148,7 @@ export async function POST(req: NextRequest) {
         const newUid = uid("usr");
         await db.prepare(
           "INSERT INTO users (id, email, passwordHash, firstName, lastName, passwordChangedAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-        ).run(newUid, email, defaultHash, firstName, lastName, now, now, now);
+        ).run(newUid, email, noPasswordHash, firstName, lastName, now, now, now);
         user = { id: newUid };
       }
 
@@ -253,7 +251,6 @@ export async function POST(req: NextRequest) {
       addedCount,
       sentEmailsCount,
       invites,
-      usedCustomPassword: Boolean(customPassword),
     });
   }
 
