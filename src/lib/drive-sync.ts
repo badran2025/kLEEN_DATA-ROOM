@@ -486,7 +486,7 @@ async function runSyncProjectWithGoogleDrive(
   }
 }
 
-export async function getNodeContentBuffer(
+async function fetchNodeContent(
   project: {
     driveAuthMode: string;
     driveServiceAccountJson: string;
@@ -549,4 +549,70 @@ export async function getNodeContentBuffer(
     contentType: "application/pdf",
     filename: node.name.toLowerCase().endsWith(".pdf") ? node.name : `${node.name}.pdf`,
   };
+}
+
+
+// ---- Content cache + Office preview --------------------------------------
+type ContentResult = { buffer: Buffer; contentType: string; filename: string };
+const CONTENT_CACHE = new Map<string, { at: number; size: number; value: ContentResult }>();
+const CONTENT_TTL_MS = 5 * 60 * 1000;
+const CONTENT_MAX_BYTES = 120 * 1024 * 1024;
+const CONTENT_INFLIGHT = new Map<string, Promise<ContentResult>>();
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+function cacheTrim() {
+  let total = 0;
+  for (const v of CONTENT_CACHE.values()) total += v.size;
+  for (const [k, v] of CONTENT_CACHE) {
+    if (total <= CONTENT_MAX_BYTES && Date.now() - v.at < CONTENT_TTL_MS) break;
+    CONTENT_CACHE.delete(k);
+    total -= v.size;
+  }
+}
+
+function escapeHtml(v: string) {
+  return v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+async function docxToHtmlPreview(buffer: Buffer, title: string): Promise<Buffer> {
+  const mammoth = await import("mammoth");
+  const { value } = await mammoth.convertToHtml({ buffer });
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
+<style>body{font:15px/1.65 system-ui,-apple-system,Segoe UI,sans-serif;color:#1f2937;margin:0;padding:48px 56px}
+h1,h2,h3{line-height:1.25}table{border-collapse:collapse}td,th{border:1px solid #d1d5db;padding:6px 10px}img{max-width:100%}</style></head><body>${value}</body></html>`;
+  return Buffer.from(html, "utf8");
+}
+
+export async function getNodeContentBuffer(
+  project: Parameters<typeof fetchNodeContent>[0],
+  node: Parameters<typeof fetchNodeContent>[1],
+  preferPdf = true,
+  forPreview = false
+): Promise<ContentResult> {
+  const key = `${node.driveFileId}:${preferPdf ? "v" : "o"}:${forPreview ? "p" : "d"}`;
+  const hit = CONTENT_CACHE.get(key);
+  if (hit && Date.now() - hit.at < CONTENT_TTL_MS) return hit.value;
+  const running = CONTENT_INFLIGHT.get(key);
+  if (running) return running;
+
+  const job = (async () => {
+    let value = await fetchNodeContent(project, node, preferPdf);
+    const isDocx = value.contentType === DOCX_MIME || /\.docx$/i.test(value.filename);
+    if (forPreview && isDocx) {
+      try {
+        value = {
+          buffer: await docxToHtmlPreview(value.buffer, node.name),
+          contentType: "text/html; charset=utf-8",
+          filename: `${node.name}.html`,
+        };
+      } catch {
+        /* keep the original bytes if conversion fails */
+      }
+    }
+    CONTENT_CACHE.set(key, { at: Date.now(), size: value.buffer.length, value });
+    cacheTrim();
+    return value;
+  })().finally(() => CONTENT_INFLIGHT.delete(key));
+  CONTENT_INFLIGHT.set(key, job);
+  return job;
 }

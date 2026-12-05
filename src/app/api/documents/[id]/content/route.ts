@@ -53,6 +53,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
       pageCount: Number(node.pageCount || 4),
       demoContentText: node.demoContentText ? String(node.demoContentText) : null,
     },
+    true,
     true
   );
 

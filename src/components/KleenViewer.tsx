@@ -87,6 +87,7 @@ export function KleenViewer({
 
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
   const [loadingDoc, setLoadingDoc] = useState(true);
+  const [docKind, setDocKind] = useState<"pdf" | "html" | "other">("pdf");
   const logIdRef = useRef<string | null>(null);
 
   const perm = (node.effectivePermission || "view") as PermissionLevel;
@@ -111,6 +112,8 @@ export function KleenViewer({
       .then(async (res) => {
         if (!res.ok) throw new Error("Failed to load document");
         logIdRef.current = res.headers.get("X-Kleen-Log-Id");
+        const ct = (res.headers.get("Content-Type") || "").toLowerCase();
+        setDocKind(ct.includes("html") ? "html" : "pdf");
         const blob = await res.blob();
         if (!active) return;
         objectUrl = URL.createObjectURL(blob);
@@ -596,7 +599,8 @@ export function KleenViewer({
                 </div>
               ) : pdfBlobUrl ? (
                 <iframe
-                  src={`${pdfBlobUrl}#page=${currentPage}&toolbar=0&navpanes=0`}
+                  src={docKind === "pdf" ? `${pdfBlobUrl}#page=${currentPage}&toolbar=0&navpanes=0` : pdfBlobUrl}
+                  sandbox={docKind === "html" ? "" : undefined}
                   className="h-[980px] w-full border-0"
                   title={node.name}
                 />
