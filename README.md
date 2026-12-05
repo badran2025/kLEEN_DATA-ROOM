@@ -51,4 +51,4 @@ CI (`.github/workflows/ci.yml`) runs the same checks plus `npm run build` on eve
 Five failed sign-in attempts (per email and per IP) lock sign-in for 15 minutes.
 
 ## Welcome quote
-After every successful sign-in a popup shows one of 10 verified quotes (see `src/lib/quotes.ts`) with the author's portrait. Only add quotes whose wording and attribution are documented in the author's own writing.
+After every successful sign-in a popup shows the verified quote (see `src/lib/quotes.ts`) with the author's portrait. Only add quotes whose wording and attribution are documented in the author's own writing.
