@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   LayoutDashboard,
   FolderOpen,
@@ -40,6 +40,30 @@ import { QnaView, ChecklistView } from "./QnaAndChecklistView";
 import { SettingsView, type SettingsSubTab } from "./SettingsView";
 import { ArchivingView, RecycleBinView } from "./ArchivingAndRecycleView";
 
+const DEFAULT_NAV = "documents:all";
+const ADMIN_ONLY_SECTIONS = new Set(["participants", "permissions", "reports", "settings", "archiving", "recycle-bin"]);
+const VALID_SECTIONS = new Set(["dashboard", "documents", "checklist", "qna", ...ADMIN_ONLY_SECTIONS]);
+const SECTION_DEFAULT_SUB: Record<string, string> = {
+  documents: "all",
+  reports: "activity-log",
+  settings: "general",
+};
+
+/** "reports:activity-log" -> "/reports/activity-log"; "checklist" -> "/due-diligence-checklist" */
+function pathFromNav(nav: string): string {
+  const [section, sub] = nav.split(":");
+  const root = section === "checklist" ? "due-diligence-checklist" : section;
+  return sub ? `/${root}/${sub}` : `/${root}`;
+}
+
+function navFromPath(pathname: string, isAdmin: boolean): string {
+  const parts = pathname.split("/").filter(Boolean);
+  const section = parts[0] === "due-diligence-checklist" ? "checklist" : parts[0] || "";
+  if (!VALID_SECTIONS.has(section) || (ADMIN_ONLY_SECTIONS.has(section) && !isAdmin)) return DEFAULT_NAV;
+  const sub = parts[1] || SECTION_DEFAULT_SUB[section];
+  return sub ? `${section}:${sub}` : section;
+}
+
 export function DataRoomShell({
   initialSession,
   onReloadSession,
@@ -50,7 +74,28 @@ export function DataRoomShell({
   onSignedOut: () => void;
 }) {
   const [session, setSession] = useState<SessionResponse>(initialSession);
-  const [activeNav, setActiveNav] = useState<string>("documents:all");
+  const [activeNav, setActiveNavState] = useState<string>(() =>
+    typeof window === "undefined" ? DEFAULT_NAV : navFromPath(window.location.pathname, Boolean(initialSession.isAdmin))
+  );
+  const isAdminNav = Boolean(session.isAdmin);
+
+  // Keep the URL in sync with the active section (deep links, back/forward, refresh).
+  const setActiveNav = useCallback((next: string) => {
+    setActiveNavState(next);
+    const path = pathFromNav(next);
+    if (typeof window !== "undefined" && window.location.pathname !== path) {
+      window.history.pushState({ nav: next }, "", path);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPop = () => setActiveNavState(navFromPath(window.location.pathname, isAdminNav));
+    window.addEventListener("popstate", onPop);
+    // Normalise the address bar on first load (e.g. "/" -> "/documents/all").
+    const canonical = pathFromNav(navFromPath(window.location.pathname, isAdminNav));
+    if (window.location.pathname !== canonical) window.history.replaceState({}, "", canonical + window.location.search);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [isAdminNav]);
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(true);
