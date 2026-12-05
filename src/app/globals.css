@@ -51,7 +51,7 @@ body {
   padding: 0;
   background-color: var(--apple-bg);
   color: var(--apple-text);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "IBM Plex Sans Arabic", "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Noto Sans Devanagari", "Nirmala UI", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "IBM Plex Sans Arabic", "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -91,4 +91,19 @@ body {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(128, 128, 136, 0.5);
+}
+
+/* Welcome quote popup */
+@keyframes kleen-quote-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes kleen-quote-rise {
+  from { opacity: 0; transform: translateY(18px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.kleen-quote-backdrop { animation: kleen-quote-fade 0.35s ease-out both; }
+.kleen-quote-card { animation: kleen-quote-rise 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both; }
+@media (prefers-reduced-motion: reduce) {
+  .kleen-quote-backdrop, .kleen-quote-card { animation: none; }
 }

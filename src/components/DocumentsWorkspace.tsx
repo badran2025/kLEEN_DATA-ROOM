@@ -1,6 +1,5 @@
 "use client";
 
-import { useI18n } from "@/lib/i18n";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Folder,
@@ -159,8 +158,6 @@ export function DocumentsWorkspace({
     setTimeout(() => setToast(null), 3200);
   }
 
-  const { t, tn, requestNames } = useI18n();
-
   async function loadDocuments(silent = false) {
     if (!silent) setLoading(true);
     const res = await fetch("/api/documents");
@@ -207,11 +204,6 @@ export function DocumentsWorkspace({
     loadDocuments();
     loadSecondaryTabs();
   }, [project.id]);
-
-  // Ask for meaning-based translations of file/folder names when the UI language changes or nodes load.
-  useEffect(() => {
-    requestNames(nodes.map((n) => ({ name: n.name, isFolder: n.isFolder })));
-  }, [nodes, requestNames]);
 
   // Syncing is triggered manually from the single Drive pill in the top header; refresh the list when it finishes.
   useEffect(() => {
@@ -456,7 +448,7 @@ export function DocumentsWorkspace({
             >
               <Folder className="h-4 w-4 shrink-0 text-[#007AFF]" />
               <span dir="auto" className="truncate">
-                {tn(folder.name, true)}
+                {folder.name}
               </span>
             </button>
           </div>
@@ -745,7 +737,7 @@ export function DocumentsWorkspace({
             }}
             className="font-medium text-[var(--apple-text-secondary)] hover:text-[var(--apple-text)]"
           >
-            {t("documents")}
+            Documents
           </button>
           <ChevronRight className="h-3.5 w-3.5 text-[var(--apple-text-muted)]" />
           <button
@@ -756,7 +748,7 @@ export function DocumentsWorkspace({
             }}
             className={`font-medium ${!currentFolder ? "text-[var(--apple-text)]" : "text-[var(--apple-text-secondary)] hover:text-[var(--apple-text)]"}`}
           >
-            {subTab === "recent" ? t("recentlyViewed") : subTab === "uploads" ? t("newlyUploaded") : subTab === "favorites" ? t("favorites") : t("docAll")}
+            {subTab === "recent" ? "Recently viewed" : subTab === "uploads" ? "Newly uploaded" : subTab === "favorites" ? "Favorites" : "All"}
           </button>
           {breadcrumbChain.map((b, i) => (
             <React.Fragment key={b.id}>
@@ -770,7 +762,7 @@ export function DocumentsWorkspace({
                     : "text-[var(--apple-text-secondary)] hover:text-[var(--apple-text)]"
                 }`}
               >
-                {tn(b.name, true)}
+                {b.name}
               </button>
             </React.Fragment>
           ))}
@@ -802,7 +794,7 @@ export function DocumentsWorkspace({
             className="flex items-center gap-1.5 rounded-xl border border-[var(--apple-border-strong)] bg-[var(--apple-surface)] px-3 py-2 text-xs font-medium transition hover:bg-[var(--apple-hover)]"
           >
             <Download className="h-3.5 w-3.5" />
-            {selectedIds.size > 0 ? `${t("download")} (${selectedIds.size})` : t("download")}
+            {selectedIds.size > 0 ? `Download (${selectedIds.size})` : "Download"}
           </button>
 
           {/* Project Index Dropdown */}
@@ -813,7 +805,7 @@ export function DocumentsWorkspace({
               className="flex items-center gap-1.5 rounded-xl border border-[var(--apple-border-strong)] bg-[var(--apple-surface)] px-3 py-2 text-xs font-medium transition hover:bg-[var(--apple-hover)]"
             >
               <ListOrdered className="h-3.5 w-3.5" />
-              {t("projectIndex")}
+              Project index
             </button>
             {showIndexMenu && (
               <div className="apple-glass absolute top-10 left-0 z-40 w-56 rounded-xl border border-[var(--apple-border-strong)] p-1.5 shadow-xl">
@@ -929,7 +921,7 @@ export function DocumentsWorkspace({
               className="flex items-center gap-1.5 rounded-xl border border-[var(--apple-border-strong)] bg-[var(--apple-surface)] px-3 py-2 text-xs font-medium transition hover:bg-[var(--apple-hover)]"
             >
               <Eye className="h-3.5 w-3.5" />
-              {t("viewAs")}
+              View as
             </button>
           )}
 
@@ -939,7 +931,7 @@ export function DocumentsWorkspace({
             <input
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
-              placeholder={t("searchDocs")}
+              placeholder="Search documents..."
               className="w-full rounded-xl border border-[var(--apple-border-strong)] bg-[var(--apple-surface)] py-2 pr-9 pl-8 text-xs outline-none transition focus:border-[#007AFF] sm:w-56 sm:py-1.5 sm:focus:w-72"
             />
             <button
@@ -1085,7 +1077,7 @@ export function DocumentsWorkspace({
         >
           <div className="mb-2 flex items-center justify-between px-1">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--apple-text-muted)]">
-              {t("quickAccess")}
+              Quick access
             </span>
             <button
               type="button"
@@ -1100,9 +1092,9 @@ export function DocumentsWorkspace({
           {quickAccessOpen && (
             <div className="mb-3 space-y-0.5 border-b border-[var(--apple-border)] pb-3 text-[13px]">
               {[
-                { id: "recent" as const, icon: Clock, label: t("recentlyViewed") },
-                { id: "uploads" as const, icon: Sparkles, label: t("newlyUploaded") },
-                { id: "favorites" as const, icon: Star, label: t("favorites") },
+                { id: "recent" as const, icon: Clock, label: "Recently viewed" },
+                { id: "uploads" as const, icon: Sparkles, label: "Newly uploaded" },
+                { id: "favorites" as const, icon: Star, label: "Favorites" },
               ].map((qa) => {
                 const Icon = qa.icon;
                 const active = subTab === qa.id;
@@ -1196,11 +1188,11 @@ export function DocumentsWorkspace({
                       }}
                     />
                   </th>
-                  <th className="w-14 px-2 py-2.5 sm:w-20">{t("colIndex")}</th>
-                  <th className="px-2 py-2.5 sm:px-3">{t("colName")}</th>
-                  {visibleCols.size && <th className="hidden w-36 px-3 py-2.5 md:table-cell">{t("colSize")}</th>}
-                  {visibleCols.addedOn && <th className="hidden w-32 px-3 py-2.5 md:table-cell">{t("colAddedOn")}</th>}
-                  {visibleCols.notes && <th className="hidden w-16 px-3 py-2.5 text-center md:table-cell">{t("colNotes")}</th>}
+                  <th className="w-14 px-2 py-2.5 sm:w-20">Index</th>
+                  <th className="px-2 py-2.5 sm:px-3">Name</th>
+                  {visibleCols.size && <th className="hidden w-36 px-3 py-2.5 md:table-cell">Size</th>}
+                  {visibleCols.addedOn && <th className="hidden w-32 px-3 py-2.5 md:table-cell">Added on</th>}
+                  {visibleCols.notes && <th className="hidden w-16 px-3 py-2.5 text-center md:table-cell">Notes</th>}
                   {visibleCols.viewedOn && <th className="hidden w-28 px-3 py-2.5 md:table-cell">Viewed on</th>}
                   {visibleCols.permission && <th className="hidden w-24 px-3 py-2.5 md:table-cell">Permission</th>}
                   {visibleCols.id && <th className="hidden w-28 px-3 py-2.5 md:table-cell">Drive ID</th>}
@@ -1331,7 +1323,7 @@ export function DocumentsWorkspace({
                               }}
                               className="text-left text-[13.5px] font-medium text-[var(--apple-text)] hover:text-[#007AFF]"
                             >
-                              {tn(row.name, row.isFolder)}
+                              {row.name}
                             </button>
                             {row.isFavorite && <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />}
                           </div>

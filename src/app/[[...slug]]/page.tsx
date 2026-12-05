@@ -6,17 +6,9 @@ import { LoginScreen } from "@/components/LoginScreen";
 import { InviteAcceptScreen } from "@/components/InviteAcceptScreen";
 import { DataRoomShell } from "@/components/DataRoomShell";
 import { KleenLogo } from "@/components/KleenLogo";
-import { I18nProvider } from "@/lib/i18n";
+import { armWelcomeQuote } from "@/components/QuotePopup";
 
 export default function HomePage() {
-  return (
-    <I18nProvider>
-      <HomeInner />
-    </I18nProvider>
-  );
-}
-
-function HomeInner() {
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [inviteToken, setInviteToken] = useState<string | null>(null);
@@ -49,6 +41,7 @@ function HomeInner() {
       <InviteAcceptScreen
         token={inviteToken}
         onAccepted={() => {
+          armWelcomeQuote();
           window.history.replaceState({}, "", "/");
           setInviteToken(null);
           setLoading(true);
@@ -74,7 +67,14 @@ function HomeInner() {
   }
 
   if (!session?.authenticated) {
-    return <LoginScreen onLoggedIn={loadSession} />;
+    return (
+      <LoginScreen
+        onLoggedIn={() => {
+          armWelcomeQuote();
+          loadSession();
+        }}
+      />
+    );
   }
 
   return (
