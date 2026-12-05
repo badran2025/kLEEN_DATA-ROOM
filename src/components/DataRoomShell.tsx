@@ -1,9 +1,12 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { useI18n } from "@/lib/i18n";
+import { LANGS, type StringKey } from "@/lib/i18n-strings";
 import {
   LayoutDashboard,
   FolderOpen,
+  Check,
   CheckSquare,
   Users,
   Shield,
@@ -64,6 +67,42 @@ function navFromPath(pathname: string, isAdmin: boolean): string {
   return sub ? `${section}:${sub}` : section;
 }
 
+const SECTION_KEYS: Record<string, StringKey> = {
+  dashboard: "dashboard",
+  documents: "documents",
+  checklist: "checklist",
+  participants: "participants",
+  permissions: "permissions",
+  qna: "qna",
+  reports: "reports",
+  settings: "settings",
+  archiving: "archiving",
+  "recycle-bin": "recycleBin",
+};
+const SUB_KEYS: Record<string, StringKey> = {
+  "documents:all": "docAll",
+  "documents:notes": "docNotes",
+  "documents:shared-links": "docExternalLinks",
+  "documents:signatures": "docSignatures",
+  "reports:activity-log": "repActivityLog",
+  "reports:documents-overview": "repDocumentsOverview",
+  "reports:engagement-matrix": "repEngagementMatrix",
+  "reports:data-storage": "repDataStorage",
+  "reports:permissions": "repPermissionsLog",
+  "reports:subscriptions": "repSubscriptions",
+  "settings:general": "setGeneral",
+  "settings:google-drive": "setGoogleDrive",
+  "settings:branding": "setBranding",
+  "settings:documents": "documents",
+  "settings:labels": "setLabels",
+  "settings:terms-of-access": "setTerms",
+  "settings:watermarks": "setWatermarks",
+  "settings:security": "setSecurity",
+  "settings:ai-tools": "setAiTools",
+  "settings:integrations": "setIntegrations",
+  "settings:notifications": "setNotifications",
+};
+
 export function DataRoomShell({
   initialSession,
   onReloadSession,
@@ -99,7 +138,8 @@ export function DataRoomShell({
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(true);
-  const [uiLang, setUiLang] = useState<"en" | "ar">("en");
+  const { lang, dir, setLang, t } = useI18n();
+  const [showLangMenu, setShowLangMenu] = useState(false);
   const [showProjectMenu, setShowProjectMenu] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showHelpModal, setShowHelpModal] = useState(false);
@@ -147,13 +187,15 @@ export function DataRoomShell({
 
   async function handleQuickSync() {
     setSyncingTop(true);
-    await fetch("/api/drive/sync", {
+    const res = await fetch("/api/drive/sync", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "sync" }),
     });
     setSyncingTop(false);
     await onReloadSession();
+    // Let open views (e.g. Documents) refresh their data after a successful sync.
+    if (res.ok) window.dispatchEvent(new Event("kleen:drive-synced"));
   }
 
   async function handleSignOut() {
@@ -164,7 +206,7 @@ export function DataRoomShell({
   const [section, subSection] = activeNav.split(":");
 
   return (
-    <div dir={uiLang === "ar" ? "rtl" : "ltr"} className="flex h-screen flex-col overflow-hidden bg-[var(--apple-bg)]">
+    <div dir={dir} className="flex h-screen flex-col overflow-hidden bg-[var(--apple-bg)]">
       {/* View As Banner */}
       {session.isViewingAs && (
         <div className="flex items-center justify-between bg-[#007AFF] px-4 py-1.5 text-xs font-medium text-white">
@@ -194,11 +236,11 @@ export function DataRoomShell({
         {/* Left Navigation Rail (Drawer on mobile, persistent rail on md+) */}
         <aside
           className={`apple-glass fixed inset-y-0 z-50 flex shrink-0 flex-col border-r border-[var(--apple-border)] transition-transform duration-200 md:static md:translate-x-0 ${
-            uiLang === "ar" ? "right-0" : "left-0"
+            dir === "rtl" ? "right-0" : "left-0"
           } ${
             mobileNavOpen
               ? "translate-x-0"
-              : uiLang === "ar"
+              : dir === "rtl"
                 ? "translate-x-full md:translate-x-0"
                 : "-translate-x-full md:translate-x-0"
           } ${railCollapsed ? "w-64 md:w-16" : "w-64 md:w-60"}`}
@@ -237,7 +279,7 @@ export function DataRoomShell({
             {showProjectMenu && (
               <div className="apple-card absolute top-14 left-3 z-40 w-60 p-2 text-xs shadow-2xl">
                 <div className="px-2 py-1 text-[10px] font-semibold uppercase text-[var(--apple-text-muted)]">
-                  Data Rooms
+                  {t("dataRooms")}
                 </div>
                 {(session.allProjects || []).map((p) => (
                   <button
@@ -269,7 +311,7 @@ export function DataRoomShell({
                     }}
                     className="mt-1 flex w-full items-center gap-1.5 border-t border-[var(--apple-border)] px-2.5 pt-2 pb-1 text-[#007AFF] font-medium"
                   >
-                    <Plus className="h-3.5 w-3.5" /> Create new project
+                    <Plus className="h-3.5 w-3.5" /> {t("createProject")}
                   </button>
                 )}
               </div>
@@ -279,16 +321,16 @@ export function DataRoomShell({
           {/* Primary Nav Links */}
           <nav className="flex-1 space-y-1 overflow-y-auto p-2.5 text-[13px]">
             {[
-              { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, show: true },
-              { id: "documents:all", label: "Documents", icon: FolderOpen, show: true },
-              { id: "checklist", label: "Due diligence checklist", icon: CheckSquare, show: true },
-              { id: "participants", label: "Participants", icon: Users, show: isAdmin },
-              { id: "permissions", label: "Permissions", icon: Shield, show: isAdmin },
-              { id: "qna", label: "Q&A", icon: MessageCircleQuestion, show: true },
-              { id: "reports:activity-log", label: "Reports", icon: BarChart3, show: isAdmin },
-              { id: "settings:general", label: "Settings", icon: Settings, show: isAdmin },
-              { id: "archiving", label: "Project archiving", icon: Archive, show: isAdmin },
-              { id: "recycle-bin", label: "Recycle bin", icon: Trash2, show: isAdmin },
+              { id: "dashboard", label: t("dashboard"), icon: LayoutDashboard, show: true },
+              { id: "documents:all", label: t("documents"), icon: FolderOpen, show: true },
+              { id: "checklist", label: t("checklist"), icon: CheckSquare, show: true },
+              { id: "participants", label: t("participants"), icon: Users, show: isAdmin },
+              { id: "permissions", label: t("permissions"), icon: Shield, show: isAdmin },
+              { id: "qna", label: t("qna"), icon: MessageCircleQuestion, show: true },
+              { id: "reports:activity-log", label: t("reports"), icon: BarChart3, show: isAdmin },
+              { id: "settings:general", label: t("settings"), icon: Settings, show: isAdmin },
+              { id: "archiving", label: t("archiving"), icon: Archive, show: isAdmin },
+              { id: "recycle-bin", label: t("recycleBin"), icon: Trash2, show: isAdmin },
             ]
               .filter((item) => item.show)
               .map((item) => {
@@ -315,12 +357,12 @@ export function DataRoomShell({
 
                     {/* Expandable Sub-Items */}
                     {(!railCollapsed || mobileNavOpen) && active && itemRoot === "documents" && (
-                      <div className="mt-1 ml-6 space-y-0.5 border-l border-[var(--apple-border)] pl-3 text-xs">
+                      <div className="mt-1 ms-6 space-y-0.5 border-s border-[var(--apple-border)] ps-3 text-xs">
                         {[
-                          { k: "documents:all", l: "All" },
-                          { k: "documents:notes", l: "Notes" },
-                          { k: "documents:shared-links", l: "External links" },
-                          { k: "documents:signatures", l: "Signatures" },
+                          { k: "documents:all", l: t("docAll") },
+                          { k: "documents:notes", l: t("docNotes") },
+                          { k: "documents:shared-links", l: t("docExternalLinks") },
+                          { k: "documents:signatures", l: t("docSignatures") },
                         ].map((s) => (
                           <button
                             key={s.k}
@@ -329,7 +371,7 @@ export function DataRoomShell({
                               setActiveNav(s.k);
                               setMobileNavOpen(false);
                             }}
-                            className={`block w-full rounded-lg px-2 py-1 text-left ${
+                            className={`block w-full rounded-lg px-2 py-1 text-start ${
                               activeNav === s.k ? "font-semibold text-[#007AFF]" : "text-[var(--apple-text-muted)] hover:text-[var(--apple-text)]"
                             }`}
                           >
@@ -340,14 +382,14 @@ export function DataRoomShell({
                     )}
 
                     {(!railCollapsed || mobileNavOpen) && active && itemRoot === "reports" && (
-                      <div className="mt-1 ml-6 space-y-0.5 border-l border-[var(--apple-border)] pl-3 text-xs">
+                      <div className="mt-1 ms-6 space-y-0.5 border-s border-[var(--apple-border)] ps-3 text-xs">
                         {[
-                          { k: "reports:activity-log", l: "Activity log" },
-                          { k: "reports:documents-overview", l: "Documents overview" },
-                          { k: "reports:engagement-matrix", l: "Engagement matrix" },
-                          { k: "reports:data-storage", l: "Data storage" },
-                          { k: "reports:permissions", l: "Permissions log" },
-                          { k: "reports:subscriptions", l: "Subscriptions" },
+                          { k: "reports:activity-log", l: t("repActivityLog") },
+                          { k: "reports:documents-overview", l: t("repDocumentsOverview") },
+                          { k: "reports:engagement-matrix", l: t("repEngagementMatrix") },
+                          { k: "reports:data-storage", l: t("repDataStorage") },
+                          { k: "reports:permissions", l: t("repPermissionsLog") },
+                          { k: "reports:subscriptions", l: t("repSubscriptions") },
                         ].map((s) => (
                           <button
                             key={s.k}
@@ -356,7 +398,7 @@ export function DataRoomShell({
                               setActiveNav(s.k);
                               setMobileNavOpen(false);
                             }}
-                            className={`block w-full rounded-lg px-2 py-1 text-left ${
+                            className={`block w-full rounded-lg px-2 py-1 text-start ${
                               activeNav === s.k ? "font-semibold text-[#007AFF]" : "text-[var(--apple-text-muted)] hover:text-[var(--apple-text)]"
                             }`}
                           >
@@ -387,7 +429,7 @@ export function DataRoomShell({
         {/* Main Right Content */}
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           {/* Top Bar */}
-          <header className="apple-glass flex h-13 shrink-0 items-center justify-between border-b border-[var(--apple-border)] px-3 md:px-5">
+          <header className="apple-glass relative z-30 flex h-13 shrink-0 items-center justify-between border-b border-[var(--apple-border)] px-3 md:px-5">
             <div className="flex min-w-0 items-center gap-2 text-xs font-semibold capitalize">
               <button
                 type="button"
@@ -397,11 +439,11 @@ export function DataRoomShell({
               >
                 <Menu className="h-5 w-5" />
               </button>
-              <span className="truncate">{section.replace("-", " ")}</span>
+              <span className="truncate">{SECTION_KEYS[section] ? t(SECTION_KEYS[section]) : section.replace("-", " ")}</span>
               {subSection && (
                 <>
                   <span className="text-[var(--apple-text-muted)]">/</span>
-                  <span className="truncate text-[var(--apple-text-secondary)]">{subSection.replace("-", " ")}</span>
+                  <span className="truncate text-[var(--apple-text-secondary)]">{SUB_KEYS[activeNav] ? t(SUB_KEYS[activeNav]) : subSection.replace("-", " ")}</span>
                 </>
               )}
             </div>
@@ -411,28 +453,52 @@ export function DataRoomShell({
                 <button
                   type="button"
                   onClick={handleQuickSync}
-                  className="hidden sm:flex items-center gap-1.5 rounded-full border border-[var(--apple-border)] bg-[var(--apple-surface)] px-3 py-1 text-[11px] font-medium hover:bg-[var(--apple-hover)]"
+                  disabled={syncingTop}
+                  title={project.lastSyncedAt ? `Last synced: ${new Date(project.lastSyncedAt).toLocaleString()}` : "Sync with Google Drive"}
+                  className="flex items-center gap-1.5 rounded-full border border-[var(--apple-border)] bg-[var(--apple-surface)] px-3 py-1 text-[11px] font-medium hover:bg-[var(--apple-hover)]"
                 >
                   <Cloud className="h-3.5 w-3.5 text-[#007AFF]" />
-                  <span>{project.driveAuthMode === "demo" ? "Demo Mirror" : "Drive Synced"}</span>
+                  <span className="hidden sm:inline">{project.driveAuthMode === "demo" ? "Demo Mirror" : t("driveSynced")}</span>
                   <RefreshCw className={`h-3 w-3 ${syncingTop ? "animate-spin" : ""}`} />
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => setUiLang((l) => (l === "en" ? "ar" : "en"))}
-                title="Switch UI direction (EN / AR)"
-                className="flex h-8 items-center gap-1 rounded-full px-2.5 text-xs text-[var(--apple-text-secondary)] hover:bg-[var(--apple-hover)]"
-              >
-                <Globe className="h-3.5 w-3.5" />
-                {uiLang.toUpperCase()}
-              </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowLangMenu((v) => !v)}
+                  title={t("language")}
+                  className="flex h-8 items-center gap-1 rounded-full px-2.5 text-xs text-[var(--apple-text-secondary)] hover:bg-[var(--apple-hover)]"
+                >
+                  <Globe className="h-3.5 w-3.5" />
+                  {lang.toUpperCase()}
+                </button>
+                {showLangMenu && (
+                  <div className="apple-card absolute top-10 end-0 z-50 w-44 p-1.5 text-xs shadow-2xl">
+                    {LANGS.map((l) => (
+                      <button
+                        key={l.code}
+                        type="button"
+                        onClick={() => {
+                          setLang(l.code);
+                          setShowLangMenu(false);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-start ${
+                          l.code === lang ? "bg-[var(--apple-selected)] font-semibold text-[#007AFF]" : "hover:bg-[var(--apple-hover)]"
+                        }`}
+                      >
+                        <span>{l.native}</span>
+                        {l.code === lang && <Check className="h-3.5 w-3.5" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
 
               <button
                 type="button"
                 onClick={() => setDarkMode((d) => !d)}
-                title={darkMode ? "Light mode" : "Dark mode"}
+                title={darkMode ? t("lightMode") : t("darkMode")}
                 className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--apple-text-secondary)] hover:bg-[var(--apple-hover)]"
               >
                 {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
@@ -441,7 +507,7 @@ export function DataRoomShell({
               <button
                 type="button"
                 onClick={() => setShowHelpModal(true)}
-                title="Help Center"
+                title={t("help")}
                 className="hidden h-8 w-8 items-center justify-center rounded-full text-[var(--apple-text-secondary)] hover:bg-[var(--apple-hover)] sm:flex"
               >
                 <HelpCircle className="h-4 w-4" />
@@ -450,7 +516,7 @@ export function DataRoomShell({
               <button
                 type="button"
                 onClick={() => setShowDownloadAppModal(true)}
-                title="Download application"
+                title={t("downloadApp")}
                 className="hidden h-8 w-8 items-center justify-center rounded-full text-[var(--apple-text-secondary)] hover:bg-[var(--apple-hover)] sm:flex"
               >
                 <Smartphone className="h-4 w-4" />
@@ -498,7 +564,7 @@ export function DataRoomShell({
                       onClick={handleSignOut}
                       className="mt-1 flex w-full items-center gap-1.5 border-t border-[var(--apple-border)] px-2.5 pt-2 pb-1 text-red-500 hover:bg-red-500/10"
                     >
-                      <LogOut className="h-3.5 w-3.5" /> Sign out
+                      <LogOut className="h-3.5 w-3.5" /> {t("signOut")}
                     </button>
                   </div>
                 )}

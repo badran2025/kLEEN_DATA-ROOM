@@ -1,5 +1,6 @@
 "use client";
 
+import { useI18n } from "@/lib/i18n";
 import React, { useEffect, useState } from "react";
 import {
   Pencil,
@@ -56,6 +57,7 @@ export function SettingsView({
   onRefreshSession: () => void;
   onNavigateTab: (t: string) => void;
 }) {
+  const { t: tr } = useI18n();
   const [meta, setMeta] = useState<{
     statusHistory: Array<{ id: string; status: string; actorName: string; createdAt: string }>;
     integrations: Array<{ id: string; key: string; name: string; domain: string; enabled: boolean }>;
@@ -228,29 +230,29 @@ export function SettingsView({
       {/* Sub-tabs Header */}
       <div className="flex flex-wrap gap-1 rounded-xl border border-[var(--apple-border)] bg-[var(--apple-surface)] p-1 text-xs">
         {[
-          { id: "general" as const, label: "General" },
-          { id: "google-drive" as const, label: "Google Drive Sync" },
-          { id: "branding" as const, label: "Branding" },
-          { id: "documents" as const, label: "Documents" },
-          { id: "labels" as const, label: "Labels" },
-          { id: "terms-of-access" as const, label: "Terms of access" },
-          { id: "watermarks" as const, label: "Watermarks" },
-          { id: "security" as const, label: "Security" },
-          { id: "ai-tools" as const, label: "AI tools" },
-          { id: "integrations" as const, label: "Integrations" },
-          { id: "notifications" as const, label: "Personal notifications" },
-        ].map((t) => (
+          { id: "general" as const, label: tr("setGeneral") },
+          { id: "google-drive" as const, label: tr("setGoogleDrive") },
+          { id: "branding" as const, label: tr("setBranding") },
+          { id: "documents" as const, label: tr("documents") },
+          { id: "labels" as const, label: tr("setLabels") },
+          { id: "terms-of-access" as const, label: tr("setTerms") },
+          { id: "watermarks" as const, label: tr("setWatermarks") },
+          { id: "security" as const, label: tr("setSecurity") },
+          { id: "ai-tools" as const, label: tr("setAiTools") },
+          { id: "integrations" as const, label: tr("setIntegrations") },
+          { id: "notifications" as const, label: tr("setNotifications") },
+        ].map((tab) => (
           <button
-            key={t.id}
+            key={tab.id}
             type="button"
-            onClick={() => onChangeSubTab(t.id)}
+            onClick={() => onChangeSubTab(tab.id)}
             className={`rounded-lg px-2.5 py-1.5 font-medium transition ${
-              subTab === t.id
+              subTab === tab.id
                 ? "bg-[#007AFF] text-white"
                 : "text-[var(--apple-text-secondary)] hover:text-[var(--apple-text)]"
             }`}
           >
-            {t.label}
+            {tab.label}
           </button>
         ))}
       </div>
@@ -694,19 +696,19 @@ export function SettingsView({
             {
               key: "autoIndexing",
               val: project.autoIndexing,
-              title: "Automatic indexing",
+              title: tr("docAutoIndexing"),
               desc: "Assign sequential dot-delimited indices to mirrored Google Drive folders and files",
             },
             {
               key: "versioning",
               val: project.versioning,
-              title: "Versioning",
+              title: tr("docVersioning"),
               desc: "Track version updates detected during Google Drive synchronization",
             },
             {
               key: "publishing",
               val: project.publishing,
-              title: "Publishing",
+              title: tr("docPublishing"),
               desc: "Keep newly synced documents hidden from investors until explicitly published",
             },
           ].map((item) => (
@@ -1242,12 +1244,12 @@ export function SettingsView({
       {subTab === "security" && (
         <div className="apple-card max-w-2xl space-y-3 p-6 text-xs">
           <div className="flex items-center gap-2 text-base font-semibold">
-            <Shield className="h-4 w-4 text-[#007AFF]" /> Security Policies
+            <Shield className="h-4 w-4 text-[#007AFF]" /> {tr("secPolicies")}
           </div>
           {[
-            { key: "supportAccess", val: project.supportAccess, title: "Support access", desc: "Authorize support diagnostics" },
-            { key: "twoFactorRequired", val: project.twoFactorRequired, title: "2-step verification", desc: "Require second factor for all participants" },
-            { key: "emailVerification", val: project.emailVerification, title: "Email verification", desc: "Require OTP email confirmation on unknown devices" },
+            { key: "supportAccess", val: project.supportAccess, title: tr("secSupportAccess"), desc: tr("secSupportAccessDesc") },
+            { key: "twoFactorRequired", val: project.twoFactorRequired, title: tr("secTwoStep"), desc: tr("secTwoStepDesc") },
+            { key: "emailVerification", val: project.emailVerification, title: tr("secEmailVerify"), desc: tr("secEmailVerifyDesc") },
           ].map((item) => (
             <label key={item.key} className="flex items-center justify-between rounded-xl border border-[var(--apple-border)] p-4">
               <div>
@@ -1263,7 +1265,7 @@ export function SettingsView({
           ))}
           <div className="space-y-3 rounded-xl border border-[var(--apple-border)] p-4">
             <div>
-              <label className="mb-1 block font-medium">Allowed email domains (comma-separated)</label>
+              <label className="mb-1 block font-medium">{tr("secAllowedDomains")}</label>
               <input
                 value={allowedDomainsDraft}
                 onChange={(e) => setAllowedDomainsDraft(e.target.value)}
@@ -1273,7 +1275,7 @@ export function SettingsView({
               />
             </div>
             <div>
-              <label className="mb-1 block font-medium">Allowed IP addresses / CIDR ranges</label>
+              <label className="mb-1 block font-medium">{tr("secAllowedIps")}</label>
               <input
                 value={allowedIpsDraft}
                 onChange={(e) => setAllowedIpsDraft(e.target.value)}

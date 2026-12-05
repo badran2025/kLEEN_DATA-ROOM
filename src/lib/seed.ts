@@ -46,7 +46,7 @@ export async function seedIfEmpty(db: AppDb) {
       adminEmail, adminPhone, createdAt, updatedAt
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
-    projectId, "Kleen_2025", "kleen-2025", "5_39595", "Live", "Fundraising", "Google Drive Mirror", "#007AFF",
+    projectId, "Kleen Data Room", "kleen-data-room", "5_39595", "Live", "Fundraising", "Google Drive Mirror", "#007AFF",
     envFolderId, "Kleen Data Room", hasServiceAccount ? "service_account" : "demo",
     null, "synced", adminEmail, "", now, now
   );

@@ -40,13 +40,18 @@
   box-sizing: border-box;
 }
 
+/* Slightly larger base size: every rem-based font, icon and spacing scales together. */
+html {
+  font-size: 110%;
+}
+
 html,
 body {
   margin: 0;
   padding: 0;
   background-color: var(--apple-bg);
   color: var(--apple-text);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "IBM Plex Sans Arabic", "Segoe UI", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "IBM Plex Sans Arabic", "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Noto Sans Devanagari", "Nirmala UI", sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }

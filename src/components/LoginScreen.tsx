@@ -112,7 +112,7 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
             <ShieldCheck className="h-6 w-6" />
           </div>
           <h1 className="text-xl font-semibold tracking-tight">
-            {isAr ? "تسجيل الدخول إلى Kleen_2025" : "Sign in to Kleen Data Room"}
+            {isAr ? "تسجيل الدخول إلى غرفة بيانات Kleen" : "Sign in to Kleen Data Room"}
           </h1>
           <p className="mt-1 text-xs text-[var(--apple-text-secondary)]">
             {isAr

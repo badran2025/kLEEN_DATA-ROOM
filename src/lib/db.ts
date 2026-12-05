@@ -665,6 +665,15 @@ const SCHEMA_STATEMENTS = `
     updatedAt TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS name_translations (
+    hash TEXT NOT NULL,
+    lang TEXT NOT NULL,
+    source TEXT NOT NULL,
+    text TEXT NOT NULL,
+    createdAt TEXT NOT NULL,
+    PRIMARY KEY (hash, lang)
+  );
+
   CREATE TABLE IF NOT EXISTS archive_orders (
     id TEXT PRIMARY KEY,
     projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
