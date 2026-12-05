@@ -1,7 +1,22 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Download, Bell, Flame, Columns3, X, Trash2, Pause, Play, Folder, FileText } from "lucide-react";
+import {
+  Download,
+  Bell,
+  Flame,
+  Columns3,
+  X,
+  Trash2,
+  Pause,
+  Play,
+  Folder,
+  FileText,
+  FileSpreadsheet,
+  Image as ImageIcon,
+  ChevronRight,
+  ArrowLeft,
+} from "lucide-react";
 import type { ProjectDto } from "@/lib/types";
 import { formatBytes, formatDateShort, formatDateTime, formatDuration } from "@/lib/format";
 
@@ -90,8 +105,10 @@ export function ReportsView({
   const [matrixMode, setMatrixMode] = useState<"groups" | "documents">("groups");
   const [includeDeletedGroups, setIncludeDeletedGroups] = useState(true);
 
-  // Data storage unit
+  // Data storage states
   const [storageUnit, setStorageUnit] = useState<"MB" | "GB">("MB");
+  const [storageSortBy, setStorageSortBy] = useState<"size_desc" | "size_asc" | "index" | "name">("size_desc");
+  const [currentStorageFolderId, setCurrentStorageFolderId] = useState<string | null>(null);
 
   // Subscribe modal
   const [showSubModal, setShowSubModal] = useState(false);
@@ -123,7 +140,7 @@ export function ReportsView({
 
   const scopedFolderDriveIds = useMemo(() => {
     if (!data || !selectedFolderId) return null;
-    const rootFolder = data.nodes.find((n) => n.id === selectedFolderId);
+    const rootFolder = data.nodes.find((n) => n.driveFileId === selectedFolderId || n.id === selectedFolderId);
     if (!rootFolder) return null;
     const set = new Set<string>([rootFolder.driveFileId]);
     let added = true;
@@ -186,11 +203,17 @@ export function ReportsView({
   }, [data, fileMetrics]);
 
   const storageByCategory = useMemo(() => {
-    if (!data) return [];
-    const map = new Map<string, { category: string; count: number; bytes: number }>();
-    for (const n of data.nodes) {
+    const order = ["PDF", "Documents", "Spreadsheets", "Images", "Other"];
+    const map = new Map<string, { category: string; count: number; bytes: number }>([
+      ["PDF", { category: "PDF", count: 0, bytes: 0 }],
+      ["Documents", { category: "Documents", count: 0, bytes: 0 }],
+      ["Spreadsheets", { category: "Spreadsheets", count: 0, bytes: 0 }],
+      ["Images", { category: "Images", count: 0, bytes: 0 }],
+    ]);
+    for (const n of data?.nodes || []) {
       if (n.isFolder || n.isTrashed) continue;
-      const cat = n.category || "Other";
+      const rawCat = n.category || "Other";
+      const cat = order.includes(rawCat) ? rawCat : "Other";
       const cur = map.get(cat) || { category: cat, count: 0, bytes: 0 };
       cur.count += 1;
       cur.bytes += n.sizeBytes || 0;
@@ -198,6 +221,72 @@ export function ReportsView({
     }
     return Array.from(map.values()).sort((a, b) => b.bytes - a.bytes);
   }, [data]);
+
+  const storageTreeMetrics = useMemo(() => {
+    const activeNodes = (data?.nodes || []).filter((n) => !n.isTrashed);
+    const byDriveId = new Map(activeNodes.map((n) => [n.driveFileId, n]));
+    const childrenByParent = new Map<string, typeof activeNodes>();
+    for (const n of activeNodes) {
+      const key = n.parentDriveId || "__ROOT__";
+      const list = childrenByParent.get(key) || [];
+      list.push(n);
+      childrenByParent.set(key, list);
+    }
+
+    const statsCache = new Map<string, { bytes: number; fileCount: number; subfolderCount: number }>();
+    function computeFolderStats(driveFileId: string): { bytes: number; fileCount: number; subfolderCount: number } {
+      const cached = statsCache.get(driveFileId);
+      if (cached) return cached;
+      let bytes = 0;
+      let fileCount = 0;
+      let subfolderCount = 0;
+      for (const child of childrenByParent.get(driveFileId) || []) {
+        if (child.isFolder) {
+          subfolderCount += 1;
+          const sub = computeFolderStats(child.driveFileId);
+          bytes += sub.bytes;
+          fileCount += sub.fileCount;
+        } else {
+          fileCount += 1;
+          bytes += child.sizeBytes || 0;
+        }
+      }
+      const res = { bytes, fileCount, subfolderCount };
+      statsCache.set(driveFileId, res);
+      return res;
+    }
+
+    const currentItems = (childrenByParent.get(currentStorageFolderId || "__ROOT__") || []).map((n) => {
+      if (n.isFolder) {
+        const st = computeFolderStats(n.driveFileId);
+        return { node: n, effectiveBytes: st.bytes, fileCount: st.fileCount, subfolderCount: st.subfolderCount };
+      }
+      return { node: n, effectiveBytes: n.sizeBytes || 0, fileCount: 1, subfolderCount: 0 };
+    });
+
+    currentItems.sort((a, b) => {
+      if (storageSortBy === "size_desc") return b.effectiveBytes - a.effectiveBytes;
+      if (storageSortBy === "size_asc") return a.effectiveBytes - b.effectiveBytes;
+      if (storageSortBy === "name") return a.node.name.localeCompare(b.node.name, undefined, { numeric: true });
+      return a.node.dotIndex.localeCompare(b.node.dotIndex, undefined, { numeric: true });
+    });
+
+    const breadcrumbs: Array<{ driveFileId: string; name: string }> = [];
+    let cursorId = currentStorageFolderId;
+    let guard = 0;
+    while (cursorId && guard < 12) {
+      const folder = byDriveId.get(cursorId);
+      if (!folder) break;
+      breadcrumbs.unshift({ driveFileId: folder.driveFileId, name: folder.name });
+      cursorId = folder.parentDriveId;
+      guard++;
+    }
+
+    const totalBytes = activeNodes.filter((n) => !n.isFolder).reduce((acc, n) => acc + (n.sizeBytes || 0), 0);
+    const maxItemBytes = Math.max(1, ...currentItems.map((i) => i.effectiveBytes));
+
+    return { currentItems, breadcrumbs, totalBytes, maxItemBytes };
+  }, [data, currentStorageFolderId, storageSortBy]);
 
   async function createSub(e: React.FormEvent) {
     e.preventDefault();
@@ -494,65 +583,65 @@ export function ReportsView({
                 </tbody>
               </table>
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <div className="apple-card p-5">
-              <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-sm font-semibold">Summary</h3>
-                <span className="text-[11px] text-[var(--apple-text-muted)]">
-                  {selectedFolderId ? "Selected folder scope" : "All mirrored documents"} ({fileMetrics.length} files)
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
-                <div className="rounded-xl border border-[var(--apple-border)] bg-[var(--apple-bg)]/50 p-3">
-                  <div className="text-[11px] text-[var(--apple-text-muted)]">Total viewing time</div>
-                  <div className="mt-1 text-base font-semibold tabular-nums">
-                    {formatDuration(overviewAnalytics.totalTimeSec)}
-                  </div>
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+              <div className="apple-card p-5">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold">Summary</h3>
+                  <span className="text-[11px] text-[var(--apple-text-muted)]">
+                    {selectedFolderId ? "Selected folder scope" : "All mirrored documents"} ({fileMetrics.length} files)
+                  </span>
                 </div>
-                <div className="rounded-xl border border-[var(--apple-border)] bg-[var(--apple-bg)]/50 p-3">
-                  <div className="text-[11px] text-[var(--apple-text-muted)]">Avg. viewing time</div>
-                  <div className="mt-1 text-base font-semibold tabular-nums">
-                    {formatDuration(overviewAnalytics.avgTimeSec)}
-                  </div>
-                </div>
-                <div className="rounded-xl border border-[var(--apple-border)] bg-[var(--apple-bg)]/50 p-3">
-                  <div className="text-[11px] text-[var(--apple-text-muted)]">Total views</div>
-                  <div className="mt-1 text-base font-semibold tabular-nums">{overviewAnalytics.totalViews}</div>
-                </div>
-                <div className="rounded-xl border border-[var(--apple-border)] bg-[var(--apple-bg)]/50 p-3">
-                  <div className="text-[11px] text-[var(--apple-text-muted)]">Participants engaged</div>
-                  <div className="mt-1 text-base font-semibold tabular-nums">{overviewAnalytics.engagedUsers}</div>
-                </div>
-              </div>
-            </div>
-
-            <div className="apple-card p-5">
-              <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-sm font-semibold">Dynamics of viewing time</h3>
-                <span className="text-[11px] text-[var(--apple-text-muted)]">Last 14 days</span>
-              </div>
-              <div className="flex h-28 items-end gap-1.5 pt-2">
-                {overviewAnalytics.days.map((d) => {
-                  const pct = d.timeSec > 0 ? Math.max(8, Math.round((d.timeSec / overviewAnalytics.maxSec) * 100)) : 4;
-                  return (
-                    <div key={d.iso} className="group flex flex-1 flex-col items-center gap-1">
-                      <div className="flex h-20 w-full items-end">
-                        <div
-                          title={`${d.label}: ${formatDuration(d.timeSec)} (${d.views} views)`}
-                          style={{ height: `${pct}%` }}
-                          className={`w-full rounded-t-md transition ${
-                            d.timeSec > 0 ? "bg-[#007AFF] group-hover:bg-[#0A84FF]" : "bg-[var(--apple-border)]"
-                          }`}
-                        />
-                      </div>
-                      <span className="hidden text-[9px] text-[var(--apple-text-muted)] sm:block">
-                        {d.iso.slice(8)}
-                      </span>
+                <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+                  <div className="rounded-xl border border-[var(--apple-border)] bg-[var(--apple-bg)]/50 p-3">
+                    <div className="text-[11px] text-[var(--apple-text-muted)]">Total viewing time</div>
+                    <div className="mt-1 text-base font-semibold tabular-nums">
+                      {formatDuration(overviewAnalytics.totalTimeSec)}
                     </div>
-                  );
-                })}
+                  </div>
+                  <div className="rounded-xl border border-[var(--apple-border)] bg-[var(--apple-bg)]/50 p-3">
+                    <div className="text-[11px] text-[var(--apple-text-muted)]">Avg. viewing time</div>
+                    <div className="mt-1 text-base font-semibold tabular-nums">
+                      {formatDuration(overviewAnalytics.avgTimeSec)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-[var(--apple-border)] bg-[var(--apple-bg)]/50 p-3">
+                    <div className="text-[11px] text-[var(--apple-text-muted)]">Total views</div>
+                    <div className="mt-1 text-base font-semibold tabular-nums">{overviewAnalytics.totalViews}</div>
+                  </div>
+                  <div className="rounded-xl border border-[var(--apple-border)] bg-[var(--apple-bg)]/50 p-3">
+                    <div className="text-[11px] text-[var(--apple-text-muted)]">Participants engaged</div>
+                    <div className="mt-1 text-base font-semibold tabular-nums">{overviewAnalytics.engagedUsers}</div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="apple-card p-5">
+                <div className="mb-3 flex items-center justify-between">
+                  <h3 className="text-sm font-semibold">Dynamics of viewing time</h3>
+                  <span className="text-[11px] text-[var(--apple-text-muted)]">Last 14 days</span>
+                </div>
+                <div className="flex h-28 items-end gap-1.5 pt-2">
+                  {overviewAnalytics.days.map((d) => {
+                    const pct = d.timeSec > 0 ? Math.max(8, Math.round((d.timeSec / overviewAnalytics.maxSec) * 100)) : 4;
+                    return (
+                      <div key={d.iso} className="group flex flex-1 flex-col items-center gap-1">
+                        <div className="flex h-20 w-full items-end">
+                          <div
+                            title={`${d.label}: ${formatDuration(d.timeSec)} (${d.views} views)`}
+                            style={{ height: `${pct}%` }}
+                            className={`w-full rounded-t-md transition ${
+                              d.timeSec > 0 ? "bg-[#007AFF] group-hover:bg-[#0A84FF]" : "bg-[var(--apple-border)]"
+                            }`}
+                          />
+                        </div>
+                        <span className="hidden text-[9px] text-[var(--apple-text-muted)] sm:block">
+                          {d.iso.slice(8)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>
@@ -650,62 +739,232 @@ export function ReportsView({
           </div>
         </div>
       ) : subTab === "data-storage" ? (
-        <div className="space-y-4">
-          <div className="flex items-center gap-2 text-xs">
-            <span className="font-medium">Unit:</span>
-            {(["MB", "GB"] as const).map((u) => (
-              <button
-                key={u}
-                type="button"
-                onClick={() => setStorageUnit(u)}
-                className={`rounded-lg px-2.5 py-1 font-medium ${
-                  storageUnit === u ? "bg-[#007AFF] text-white" : "border border-[var(--apple-border)]"
-                }`}
-              >
-                {u}
-              </button>
-            ))}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[310px_1fr]">
+          {/* Left Panel: Donut Chart + File Type Counts */}
+          <div className="apple-card flex flex-col items-center p-5 text-xs">
+            {(() => {
+              const total = Math.max(1, storageTreeMetrics.totalBytes);
+              const catColors: Record<string, string> = {
+                PDF: "#E11D48",
+                Documents: "#007AFF",
+                Spreadsheets: "#10B981",
+                Images: "#F59E0B",
+                Other: "#64748B",
+              };
+              const radius = 64;
+              const circumference = 2 * Math.PI * radius;
+              let offsetAcc = 0;
+
+              return (
+                <>
+                  <div className="relative flex h-44 w-44 items-center justify-center">
+                    <svg className="h-44 w-44 -rotate-90" viewBox="0 0 160 160">
+                      <circle cx="80" cy="80" r={radius} fill="none" stroke="var(--apple-border)" strokeWidth="18" />
+                      {storageByCategory
+                        .filter((c) => c.bytes > 0)
+                        .map((c) => {
+                          const frac = c.bytes / total;
+                          const dash = frac * circumference;
+                          const strokeDasharray = `${dash} ${circumference - dash}`;
+                          const strokeDashoffset = -offsetAcc;
+                          offsetAcc += dash;
+                          return (
+                            <circle
+                              key={c.category}
+                              cx="80"
+                              cy="80"
+                              r={radius}
+                              fill="none"
+                              stroke={catColors[c.category] || "#64748B"}
+                              strokeWidth="18"
+                              strokeDasharray={strokeDasharray}
+                              strokeDashoffset={strokeDashoffset}
+                            />
+                          );
+                        })}
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                      <div className="text-lg font-bold tabular-nums">
+                        {formatBytes(storageTreeMetrics.totalBytes, storageUnit)}
+                      </div>
+                      <div className="text-[11px] text-[var(--apple-text-muted)]">Total</div>
+                    </div>
+                  </div>
+
+                  <div className="mt-5 w-full space-y-2.5 border-t border-[var(--apple-border)] pt-4">
+                    {storageByCategory.map((cat) => {
+                      const color = catColors[cat.category] || "#64748B";
+                      return (
+                        <div key={cat.category} className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white"
+                              style={{ backgroundColor: color }}
+                            >
+                              {cat.category === "Spreadsheets" ? (
+                                <FileSpreadsheet className="h-3.5 w-3.5" />
+                              ) : cat.category === "Images" ? (
+                                <ImageIcon className="h-3.5 w-3.5" />
+                              ) : (
+                                <FileText className="h-3.5 w-3.5" />
+                              )}
+                            </span>
+                            <div>
+                              <div className="font-semibold">{cat.category}</div>
+                              <div className="text-[11px] text-[var(--apple-text-muted)]">
+                                {cat.count} {cat.count === 1 ? "file" : "files"}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="font-semibold tabular-nums">{formatBytes(cat.bytes, storageUnit)}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {storageByCategory.map((cat) => (
-              <div key={cat.category} className="apple-card p-4 text-xs">
-                <div className="text-[11px] font-medium text-[var(--apple-text-muted)]">{cat.category}</div>
-                <div className="mt-1 text-base font-semibold tabular-nums">
-                  {storageUnit === "GB"
-                    ? `${(cat.bytes / (1024 * 1024 * 1024)).toFixed(3)} GB`
-                    : `${(cat.bytes / (1024 * 1024)).toFixed(2)} MB`}
-                </div>
-                <div className="mt-0.5 text-[11px] text-[var(--apple-text-secondary)]">{cat.count} file(s)</div>
+          {/* Right Panel: Folder-based Storage Browser + Sort by Size */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              {/* Breadcrumbs */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {currentStorageFolderId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const parent =
+                        storageTreeMetrics.breadcrumbs.length >= 2
+                          ? storageTreeMetrics.breadcrumbs[storageTreeMetrics.breadcrumbs.length - 2].driveFileId
+                          : null;
+                      setCurrentStorageFolderId(parent);
+                    }}
+                    className="mr-1 inline-flex items-center gap-1 rounded-lg border border-[var(--apple-border-strong)] bg-[var(--apple-surface)] px-2.5 py-1 font-medium hover:bg-[var(--apple-hover)]"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" /> Back
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setCurrentStorageFolderId(null)}
+                  className={`font-medium ${!currentStorageFolderId ? "font-semibold text-[var(--apple-text)]" : "text-[#007AFF] hover:underline"}`}
+                >
+                  {project.name}
+                </button>
+                {storageTreeMetrics.breadcrumbs.map((b, i) => (
+                  <React.Fragment key={b.driveFileId}>
+                    <ChevronRight className="h-3.5 w-3.5 text-[var(--apple-text-muted)]" />
+                    <button
+                      type="button"
+                      onClick={() => setCurrentStorageFolderId(b.driveFileId)}
+                      className={`max-w-[180px] truncate ${
+                        i === storageTreeMetrics.breadcrumbs.length - 1
+                          ? "font-semibold text-[var(--apple-text)]"
+                          : "text-[#007AFF] hover:underline"
+                      }`}
+                    >
+                      {b.name}
+                    </button>
+                  </React.Fragment>
+                ))}
               </div>
-            ))}
-          </div>
 
-          <div className="apple-card overflow-hidden">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-[var(--apple-border)] bg-[var(--apple-bg)]/50 text-[11px] font-semibold text-[var(--apple-text-secondary)]">
-                <tr>
-                  <th className="px-4 py-3">Index</th>
-                  <th className="px-4 py-3">Name</th>
-                  <th className="px-4 py-3">Category</th>
-                  <th className="px-4 py-3">Size ({storageUnit})</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--apple-border)]">
-                {data.nodes
-                  .filter((n) => !n.isFolder && !n.isTrashed)
-                  .map((n) => (
-                    <tr key={n.id}>
-                      <td className="px-4 py-2.5 tabular-nums">{n.dotIndex}</td>
-                      <td dir="auto" className="px-4 py-2.5 font-medium">
-                        {n.name}
-                      </td>
-                      <td className="px-4 py-2.5">{n.category}</td>
-                      <td className="px-4 py-2.5 tabular-nums">{formatBytes(n.sizeBytes, storageUnit)}</td>
-                    </tr>
+              {/* Sort & Unit Controls */}
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={storageSortBy}
+                  onChange={(e) => setStorageSortBy(e.target.value as "size_desc" | "size_asc" | "index" | "name")}
+                  className="rounded-xl border border-[var(--apple-border-strong)] bg-[var(--apple-surface)] px-3 py-1.5 text-xs"
+                >
+                  <option value="size_desc">Sort: Largest size first</option>
+                  <option value="size_asc">Sort: Smallest size first</option>
+                  <option value="index">Sort: Index</option>
+                  <option value="name">Sort: Name (A–Z)</option>
+                </select>
+
+                <div className="flex items-center gap-1 rounded-xl border border-[var(--apple-border-strong)] bg-[var(--apple-surface)] p-0.5">
+                  {(["MB", "GB"] as const).map((u) => (
+                    <button
+                      key={u}
+                      type="button"
+                      onClick={() => setStorageUnit(u)}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-medium ${
+                        storageUnit === u ? "bg-[#007AFF] text-white" : "text-[var(--apple-text-secondary)]"
+                      }`}
+                    >
+                      {u}
+                    </button>
                   ))}
-              </tbody>
-            </table>
+                </div>
+              </div>
+            </div>
+
+            <div className="apple-card overflow-hidden">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[var(--apple-border)] bg-[var(--apple-bg)]/50 text-[11px] font-semibold text-[var(--apple-text-secondary)]">
+                  <tr>
+                    <th className="w-20 px-4 py-3">Index</th>
+                    <th className="px-4 py-3">Name</th>
+                    <th className="px-4 py-3">Contents / Type</th>
+                    <th className="w-44 px-4 py-3 text-right">Size ({storageUnit})</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--apple-border)]">
+                  {storageTreeMetrics.currentItems.map((item) => {
+                    const n = item.node;
+                    const barPct = Math.max(2, Math.round((item.effectiveBytes / storageTreeMetrics.maxItemBytes) * 100));
+                    return (
+                      <tr
+                        key={n.id}
+                        onClick={() => {
+                          if (n.isFolder) setCurrentStorageFolderId(n.driveFileId);
+                        }}
+                        className={n.isFolder ? "cursor-pointer hover:bg-[var(--apple-hover)]" : "hover:bg-[var(--apple-hover)]/50"}
+                      >
+                        <td className="px-4 py-3 tabular-nums text-[var(--apple-text-secondary)]">{n.dotIndex}</td>
+                        <td dir="auto" className="px-4 py-3">
+                          <div className="flex items-center gap-2.5">
+                            {n.isFolder ? (
+                              <Folder className="h-4.5 w-4.5 shrink-0 text-[#007AFF]" />
+                            ) : n.category === "Spreadsheets" ? (
+                              <FileSpreadsheet className="h-4.5 w-4.5 shrink-0 text-emerald-500" />
+                            ) : n.category === "Images" ? (
+                              <ImageIcon className="h-4.5 w-4.5 shrink-0 text-amber-500" />
+                            ) : (
+                              <FileText className="h-4.5 w-4.5 shrink-0 text-rose-500" />
+                            )}
+                            <span className={`font-medium ${n.isFolder ? "text-[#007AFF]" : ""}`}>{n.name}</span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-[var(--apple-text-secondary)]">
+                          {n.isFolder
+                            ? `${item.subfolderCount > 0 ? `${item.subfolderCount} subfolder${item.subfolderCount > 1 ? "s" : ""} · ` : ""}${item.fileCount} file${item.fileCount !== 1 ? "s" : ""}`
+                            : n.category}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="font-semibold tabular-nums">{formatBytes(item.effectiveBytes, storageUnit)}</div>
+                          <div className="mt-1 ml-auto h-1.5 w-28 overflow-hidden rounded-full bg-[var(--apple-border)]">
+                            <div
+                              className="h-full rounded-full bg-[#007AFF]"
+                              style={{ width: `${barPct}%` }}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {storageTreeMetrics.currentItems.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="px-4 py-10 text-center text-[var(--apple-text-muted)]">
+                        This folder is empty.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       ) : subTab === "permissions" ? (
