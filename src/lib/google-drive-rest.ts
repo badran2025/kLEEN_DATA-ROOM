@@ -33,6 +33,7 @@ async function postToken(body: URLSearchParams): Promise<{ access_token: string;
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
+    signal: AbortSignal.timeout(8_000),
   });
   const json = (await res.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error_description?: string; error?: string };
   if (!res.ok || !json.access_token) {
@@ -124,7 +125,7 @@ export async function driveJson<T>(
   path: string,
   params: Record<string, string | number | boolean | undefined>
 ): Promise<T> {
-  const res = await fetch(buildUrl(path, params, auth), { headers: authHeaders(auth) });
+  const res = await fetch(buildUrl(path, params, auth), { headers: authHeaders(auth), signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw await driveError(res);
   return (await res.json()) as T;
 }

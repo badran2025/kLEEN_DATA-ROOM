@@ -20,19 +20,23 @@ export async function mirrorAllDocuments(force = false): Promise<void> {
     if (!res.ok) return;
     const { nodes } = (await res.json()) as { nodes: Array<{ id: string; isFolder: boolean }> };
     const files = nodes.filter((n) => !n.isFolder);
-    let next = 0;
-    const worker = async () => {
-      while (next < files.length) {
-        const file = files[next++];
-        // Large files take several calls; each call resumes where the last stopped.
-        for (let attempt = 0; attempt < 8; attempt++) {
-          const r = await fetch(`/api/documents/${file.id}/warm`, { method: "POST" }).catch(() => null);
-          const body = r && r.ok ? ((await r.json().catch(() => null)) as { complete?: boolean } | null) : null;
-          if (!body || body.complete) break;
+    // One file at a time, so the mirror never competes with people opening documents.
+    let consecutiveFailures = 0;
+    for (const file of files) {
+      // Large files take several calls; each call resumes where the last stopped.
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const r = await fetch(`/api/documents/${file.id}/warm`, { method: "POST" }).catch(() => null);
+        const body = r && r.ok ? ((await r.json().catch(() => null)) as { complete?: boolean } | null) : null;
+        if (!body) {
+          consecutiveFailures++;
+          break;
         }
+        consecutiveFailures = 0;
+        if (body.complete) break;
       }
-    };
-    await Promise.all([worker(), worker()]);
+      // The server is struggling (e.g. Drive unreachable): stop and try again later.
+      if (consecutiveFailures >= 3) return;
+    }
     localStorage.setItem(LAST_RUN_KEY, String(Date.now()));
   } finally {
     running = false;
