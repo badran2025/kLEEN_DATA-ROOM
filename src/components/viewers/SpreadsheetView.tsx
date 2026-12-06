@@ -20,8 +20,26 @@ type WorkerReply =
   | { type: "sheet"; index: number; model: SheetModel }
   | { type: "error"; message: string };
 
-/** Styled, read-only spreadsheet grid with sheet tabs (Excel .xlsx/.xlsm). */
-export function SpreadsheetView({ data, zoom, onError }: { data: ArrayBuffer; zoom: number; onError: (msg: string) => void }) {
+type SheetHead = Omit<SheetModel, "rows"> & { pages: number };
+
+/**
+ * Styled, read-only spreadsheet grid with sheet tabs (Excel .xlsx/.xlsm).
+ *
+ * Two sources: `sheetsUrl` — the workbook was prepared on the server and each
+ * sheet is fetched (page by page) when shown; or `data` — the raw file,
+ * parsed in a Web Worker (used until the server copy is ready).
+ */
+export function SpreadsheetView({
+  data,
+  sheetsUrl,
+  zoom,
+  onError,
+}: {
+  data?: ArrayBuffer;
+  sheetsUrl?: string;
+  zoom: number;
+  onError: (msg: string) => void;
+}) {
   const workerRef = useRef<Worker | null>(null);
   const [tabs, setTabs] = useState<SheetTab[] | null>(null);
   const [active, setActive] = useState<number | null>(null);
@@ -30,8 +48,79 @@ export function SpreadsheetView({ data, zoom, onError }: { data: ArrayBuffer; zo
   const [busy, setBusy] = useState(true);
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
+  // Server-prepared mode: pages loaded / available for the active sheet.
+  const [remotePages, setRemotePages] = useState<{ loaded: number; total: number }>({ loaded: 0, total: 0 });
+  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
+    if (!sheetsUrl) return;
+    let active = true;
+    setBusy(true);
+    fetch(sheetsUrl)
+      .then(async (res) => {
+        const body = (await res.json().catch(() => null)) as { sheets?: SheetTab[]; error?: string } | null;
+        if (!res.ok || !body?.sheets) throw new Error(body?.error || `HTTP ${res.status}`);
+        if (!active) return;
+        setTabs(body.sheets);
+        if (body.sheets.length === 0) {
+          setBusy(false);
+          onErrorRef.current("This workbook has no visible sheets.");
+        } else {
+          setActive(body.sheets[0].index);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setBusy(false);
+        onErrorRef.current(`This spreadsheet could not be displayed (${err instanceof Error ? err.message : err}).`);
+      });
+    return () => {
+      active = false;
+    };
+  }, [sheetsUrl]);
+
+  useEffect(() => {
+    if (!sheetsUrl || active === null) return;
+    let live = true;
+    setBusy(true);
+    fetch(`${sheetsUrl}?sheet=${active}`)
+      .then(async (res) => {
+        const body = (await res.json().catch(() => null)) as { head?: SheetHead; rows?: SheetModel["rows"]; error?: string } | null;
+        if (!res.ok || !body?.head || !body.rows) throw new Error(body?.error || `HTTP ${res.status}`);
+        if (!live) return;
+        const { pages, ...head } = body.head;
+        setModel({ ...head, rows: body.rows });
+        setRemotePages({ loaded: 1, total: pages });
+        setBusy(false);
+      })
+      .catch((err) => {
+        if (!live) return;
+        setBusy(false);
+        onErrorRef.current(`This sheet could not be displayed (${err instanceof Error ? err.message : err}).`);
+      });
+    return () => {
+      live = false;
+    };
+  }, [sheetsUrl, active]);
+
+  const loadMoreRemote = async () => {
+    if (!sheetsUrl || active === null || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const res = await fetch(`${sheetsUrl}?sheet=${active}&page=${remotePages.loaded}`);
+      const body = (await res.json().catch(() => null)) as { rows?: SheetModel["rows"] } | null;
+      if (res.ok && body?.rows) {
+        const rows = body.rows;
+        setModel((m) => (m ? { ...m, rows: [...m.rows, ...rows] } : m));
+        setRemotePages((p) => ({ ...p, loaded: p.loaded + 1 }));
+      }
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!data) return;
     const worker = new Worker(new URL("../../workers/xlsx.worker.ts", import.meta.url));
     workerRef.current = worker;
     worker.onmessage = (e: MessageEvent<WorkerReply>) => {
@@ -66,10 +155,13 @@ export function SpreadsheetView({ data, zoom, onError }: { data: ArrayBuffer; zo
   }, [data]);
 
   useEffect(() => {
-    if (active === null || !workerRef.current) return;
+    if (sheetsUrl || active === null || !workerRef.current) return;
     setBusy(true);
     workerRef.current.postMessage({ type: "sheet", index: active, maxRows });
-  }, [active, maxRows]);
+  }, [active, maxRows, sheetsUrl]);
+
+  const moreRemote = sheetsUrl ? remotePages.loaded < remotePages.total : false;
+  const canShowMore = sheetsUrl ? moreRemote : Boolean(model?.truncated);
 
   const scale = zoom / 100;
 
@@ -139,15 +231,24 @@ export function SpreadsheetView({ data, zoom, onError }: { data: ArrayBuffer; zo
                 ))}
               </tbody>
             </table>
-            {model.truncated && (
+            {canShowMore && (
               <div className="p-3">
                 <button
                   type="button"
-                  onClick={() => setMaxRows((n) => n + PAGE_ROWS)}
+                  disabled={loadingMore}
+                  onClick={() => (sheetsUrl ? void loadMoreRemote() : setMaxRows((n) => n + PAGE_ROWS))}
                   className="rounded-md border border-[#d4d4d8] bg-white px-3 py-1.5 text-xs font-medium text-[#3f3f46] hover:bg-[#f4f4f5]"
                 >
-                  Show more rows ({model.rows.length.toLocaleString()} of {model.totalRows.toLocaleString()} shown)
+                  {loadingMore
+                    ? "Loading…"
+                    : `Show more rows (${model.rows.length.toLocaleString()} of ${model.totalRows.toLocaleString()} shown)`}
                 </button>
+              </div>
+            )}
+            {sheetsUrl && !moreRemote && model.truncated && (
+              <div className="p-3 text-xs text-[#52525b]">
+                Showing the first {model.rows.length.toLocaleString()} of {model.totalRows.toLocaleString()} rows. Download the
+                file to see the rest.
               </div>
             )}
           </div>
@@ -162,6 +263,7 @@ export function SpreadsheetView({ data, zoom, onError }: { data: ArrayBuffer; zo
               onClick={() => {
                 if (tab.index === active) return;
                 setMaxRows(PAGE_ROWS);
+                setModel(null);
                 setActive(tab.index);
               }}
               className={`shrink-0 whitespace-nowrap rounded px-3 py-1 text-xs ${

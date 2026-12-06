@@ -6,3 +6,9 @@
 
 [[plugins]]
   package = "@netlify/plugin-nextjs"
+
+# Background copy of Drive files into Netlify Blobs (src/lib/mirror-job.ts).
+# These modules are shipped as-is instead of bundled (pg has an optional
+# native add-on esbuild cannot resolve; exceljs is large and CommonJS).
+[functions."drive-mirror-background"]
+  external_node_modules = ["pg", "exceljs", "jszip", "pdf-lib", "bcryptjs"]

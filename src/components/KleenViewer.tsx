@@ -40,6 +40,8 @@ interface DocMeta {
   size: number;
   chunkSize: number;
   fileUrl: string;
+  /** Set when the workbook was prepared by the background mirror. */
+  sheetsUrl?: string | null;
 }
 
 interface NoteItem {
@@ -145,7 +147,9 @@ export function KleenViewer({
         if (meta.kind === "unsupported") {
           throw new Error("This file type can't be previewed here. Use Download to open it.");
         }
-        if (meta.kind === "docx" || meta.kind === "xlsx" || meta.kind === "text" || meta.kind === "pdf") {
+        if (meta.kind === "xlsx" && meta.sheetsUrl) {
+          // Prepared in the background: sheets are fetched one at a time by the grid.
+        } else if (meta.kind === "docx" || meta.kind === "xlsx" || meta.kind === "text" || meta.kind === "pdf") {
           const buf = await loadFileBytes(
             meta.fileUrl,
             meta.size,
@@ -669,6 +673,8 @@ export function KleenViewer({
                     </div>
                   )}
                 </div>
+              ) : docMeta.kind === "xlsx" && docMeta.sheetsUrl ? (
+                <SpreadsheetView sheetsUrl={docMeta.sheetsUrl} zoom={zoom} onError={setLoadError} />
               ) : docMeta.kind === "xlsx" && fileData ? (
                 <SpreadsheetView data={fileData} zoom={zoom} onError={setLoadError} />
               ) : docMeta.kind === "docx" && fileData ? (

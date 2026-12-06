@@ -4,6 +4,7 @@ import { getDb, nowIso, uid } from "@/lib/db";
 import { loadAccessibleNode } from "@/lib/doc-access";
 import { CHUNK_SIZE, isDemoNode, isGoogleNative, toMirrorNode } from "@/lib/file-mirror";
 import { previewKind } from "@/lib/preview-kind";
+import { hasWorkbookPreview, isXlsxNode } from "@/lib/xlsx-preview";
 
 /**
  * Opens a document for viewing: records the view and returns what the viewer
@@ -22,6 +23,10 @@ export async function GET(_req: NextRequest, context: { params: Promise<{ id: st
   const node = access.row;
   const mirror = toMirrorNode(node);
   const db = await getDb();
+  const servedAsPdf = isDemoNode(session.project, mirror) || isGoogleNative(mirror.mimeType);
+  // Excel files prepared by the background mirror open sheet by sheet.
+  const previewReady =
+    !servedAsPdf && isXlsxNode(mirror) ? hasWorkbookPreview(mirror).catch(() => false) : Promise.resolve(false);
 
   const logId = uid("log");
   const now = nowIso();
@@ -48,7 +53,7 @@ export async function GET(_req: NextRequest, context: { params: Promise<{ id: st
     session.user.id
   );
 
-  const servedAsPdf = isDemoNode(session.project, mirror) || isGoogleNative(mirror.mimeType);
+  const sheetsReady = await previewReady;
   return NextResponse.json(
     {
       logId,
@@ -57,6 +62,7 @@ export async function GET(_req: NextRequest, context: { params: Promise<{ id: st
       size: servedAsPdf ? 0 : mirror.sizeBytes,
       chunkSize: CHUNK_SIZE,
       fileUrl: `/api/documents/${id}/file`,
+      sheetsUrl: sheetsReady ? `/api/documents/${id}/sheets` : null,
     },
     { headers: { "Cache-Control": "private, no-store" } }
   );
