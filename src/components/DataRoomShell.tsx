@@ -1,6 +1,5 @@
 "use client";
 
-import { mirrorAllDocuments } from "@/lib/mirror-client";
 import { QuotePopup } from "./QuotePopup";
 import React, { useCallback, useEffect, useState } from "react";
 import {
@@ -111,6 +110,35 @@ export function DataRoomShell({
   const [newProjName, setNewProjName] = useState("");
   const [newProjType, setNewProjType] = useState("Fundraising");
   const [syncingTop, setSyncingTop] = useState(false);
+  // Background copy of Drive files into the site's storage (admins only).
+  const [mirror, setMirror] = useState<{
+    state: "idle" | "running" | "failed";
+    total: number;
+    done: number;
+    failed: number;
+    lastError?: string;
+  } | null>(null);
+  const [mirrorPoll, setMirrorPoll] = useState(0);
+
+  useEffect(() => {
+    if (!session.isTrueAdmin) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const tick = async () => {
+      const res = await fetch("/api/drive/sync").catch(() => null);
+      const body = res && res.ok ? await res.json().catch(() => null) : null;
+      if (!alive) return;
+      const m = body?.mirror ?? null;
+      setMirror(m);
+      if (m?.state === "running") timer = setTimeout(tick, 4000);
+    };
+    // Right after a sync the job may not have reported yet: look again shortly.
+    timer = setTimeout(tick, mirrorPoll ? 2500 : 0);
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [session.isTrueAdmin, mirrorPoll]);
   const [ndaChecked, setNdaChecked] = useState(false);
 
   // Account edit states
@@ -159,7 +187,7 @@ export function DataRoomShell({
     // Let open views (e.g. Documents) refresh their data after a successful sync.
     if (res.ok) {
       window.dispatchEvent(new Event("kleen:drive-synced"));
-      void mirrorAllDocuments(true);
+      setMirrorPoll((n) => n + 1);
     }
   }
 
@@ -427,6 +455,32 @@ export function DataRoomShell({
                   <Cloud className="h-3.5 w-3.5 text-[#007AFF]" />
                   <span className="hidden sm:inline">{project.driveAuthMode === "demo" ? "Demo Mirror" : "Drive Synced"}</span>
                   <RefreshCw className={`h-3 w-3 ${syncingTop ? "animate-spin" : ""}`} />
+                </button>
+              )}
+              {isTrueAdmin && mirror && mirror.state === "running" && (
+                <span
+                  className="hidden items-center gap-1.5 rounded-full bg-[#007AFF]/10 px-2.5 py-1 text-[11px] font-medium text-[#007AFF] md:flex"
+                  title="Files are being copied from Google Drive so they open instantly"
+                >
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#007AFF]" />
+                  Preparing files {mirror.done}/{mirror.total}
+                </span>
+              )}
+              {isTrueAdmin && mirror && mirror.state === "failed" && mirror.failed > 0 && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await fetch("/api/drive/sync", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ action: "mirror" }),
+                    });
+                    setMirrorPoll((n) => n + 1);
+                  }}
+                  className="hidden rounded-full bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-600 md:inline"
+                  title={`${mirror.lastError || ""}\nClick to retry.`}
+                >
+                  {mirror.failed} file{mirror.failed === 1 ? "" : "s"} not prepared · Retry
                 </button>
               )}
 

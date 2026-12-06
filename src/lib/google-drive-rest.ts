@@ -148,6 +148,25 @@ export async function driveDownloadRange(
   return res.status === 200 && buf.length > end - start + 1 ? buf.subarray(start, end + 1) : buf;
 }
 
+/** Streams a binary Drive file from byte `start` to the end. */
+export async function driveDownloadStream(
+  auth: Auth,
+  fileId: string,
+  start: number,
+  signal?: AbortSignal
+): Promise<AsyncIterable<Uint8Array>> {
+  const headers: Record<string, string> = { ...authHeaders(auth) };
+  if (start > 0) headers.Range = `bytes=${start}-`;
+  const res = await fetch(buildUrl(`/files/${encodeURIComponent(fileId)}`, { alt: "media", supportsAllDrives: true }, auth), {
+    headers,
+    signal,
+  });
+  if (!res.ok) throw await driveError(res);
+  if (!res.body) throw new Error("Google Drive returned an empty response.");
+  if (start > 0 && res.status === 200) throw new Error("Google Drive ignored the resume position.");
+  return res.body as unknown as AsyncIterable<Uint8Array>;
+}
+
 /** Exports a Google Docs/Sheets/Slides file to another format (e.g. PDF). */
 export async function driveExport(auth: Auth, fileId: string, mimeType: string, signal?: AbortSignal): Promise<Buffer> {
   const res = await fetch(buildUrl(`/files/${encodeURIComponent(fileId)}/export`, { mimeType }, auth), {

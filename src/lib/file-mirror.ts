@@ -12,11 +12,11 @@
  * fetched again automatically.
  */
 import { createHash } from "node:crypto";
-import { driveDownloadRange, driveExport, driveJson, getDriveAuth, type DriveProjectAuth } from "./google-drive-rest";
+import { driveDownloadRange, driveDownloadStream, driveExport, driveJson, getDriveAuth, type DriveProjectAuth } from "./google-drive-rest";
 
 export const CHUNK_SIZE = 2 * 1024 * 1024;
 const MEMORY_CAP_BYTES = 160 * 1024 * 1024;
-const DRIVE_TIMEOUT_MS = 15_000;
+let DRIVE_TIMEOUT_MS = 15_000;
 
 export interface MirrorNode {
   driveFileId: string;
@@ -101,13 +101,27 @@ let storePromise: Promise<BlobStore | null> | null = null;
 // client library retries failed calls 5 times with 5 s pauses, so every call
 // is raced against a short timeout, and after a failure the mirror stops
 // using Blobs on this instance for a while (Drive is used directly).
-const BLOB_READ_TIMEOUT_MS = 2_500;
-const BLOB_WRITE_TIMEOUT_MS = 4_000;
+let BLOB_READ_TIMEOUT_MS = 2_500;
+let BLOB_WRITE_TIMEOUT_MS = 4_000;
 const BLOB_BACKOFF_MS = 10 * 60 * 1000;
 let blobsDisabledUntil = 0;
 let blobFailureLogged = false;
+let backgroundMode = false;
+
+/**
+ * Called by the background mirror job: there is no user waiting, so Drive and
+ * Blobs calls get generous timeouts and a Blobs error is reported to the job
+ * instead of switching Blobs off.
+ */
+export function enableBackgroundMode() {
+  backgroundMode = true;
+  DRIVE_TIMEOUT_MS = 5 * 60 * 1000;
+  BLOB_READ_TIMEOUT_MS = 20_000;
+  BLOB_WRITE_TIMEOUT_MS = 60_000;
+}
 
 function blobFailed(op: string, reason: unknown) {
+  if (backgroundMode) throw reason instanceof Error ? reason : new Error(`Netlify Blobs ${op} failed`);
   blobsDisabledUntil = Date.now() + BLOB_BACKOFF_MS;
   if (!blobFailureLogged) {
     blobFailureLogged = true;
@@ -157,7 +171,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-async function blobGet(key: string): Promise<Buffer | null> {
+export async function blobGet(key: string): Promise<Buffer | null> {
   const store = await blobStore();
   if (!store) return null;
   try {
@@ -169,7 +183,7 @@ async function blobGet(key: string): Promise<Buffer | null> {
   }
 }
 
-async function blobHas(key: string): Promise<boolean> {
+export async function blobHas(key: string): Promise<boolean> {
   const store = await blobStore();
   if (!store) return false;
   try {
@@ -180,7 +194,7 @@ async function blobHas(key: string): Promise<boolean> {
   }
 }
 
-async function blobSet(key: string, value: Buffer, metadata?: Record<string, unknown>) {
+export async function blobSet(key: string, value: Buffer, metadata?: Record<string, unknown>) {
   const store = await blobStore();
   if (!store) return;
   try {
@@ -196,7 +210,7 @@ function versionTag(node: MirrorNode) {
   return createHash("sha1").update(`${node.driveModifiedAt}|${node.sizeBytes}`).digest("hex").slice(0, 12);
 }
 
-function baseKey(node: MirrorNode) {
+export function baseKey(node: MirrorNode) {
   return `v1/${node.driveFileId}/${versionTag(node)}`;
 }
 
@@ -384,6 +398,72 @@ export async function warmFile(project: DriveProjectAuth, node: MirrorNode, budg
   };
   await Promise.all([worker(), worker()]);
   return !failed && next >= count;
+}
+
+/**
+ * Copies the whole file into the mirror with one streaming Drive download
+ * (no per-chunk round trips), resuming after any chunks already stored.
+ * Used by the background mirror job; returns immediately when the file is
+ * already complete. Demo files need no copy.
+ */
+export async function mirrorFile(
+  project: DriveProjectAuth,
+  node: MirrorNode,
+  deadline = Date.now() + DRIVE_TIMEOUT_MS
+): Promise<"cached" | "copied" | "skipped"> {
+  if (isDemoNode(project, node)) return "skipped";
+  const doneKey = `${baseKey(node)}/complete`;
+  if (await blobHas(doneKey)) return "cached";
+  if (isGoogleNative(node.mimeType)) {
+    await wholeFile(project, node);
+    await blobSet(doneKey, Buffer.from("1"));
+    return "copied";
+  }
+  const size = await resolveSize(project, node);
+  const count = Math.ceil(size / CHUNK_SIZE);
+  let first = 0;
+  while (first < count && (await blobHas(`${baseKey(node)}/c${first}`))) first++;
+  if (first < count) {
+    const dev = await readDevFile(node);
+    if (dev) {
+      for (let i = first; i < count; i++) await blobSet(`${baseKey(node)}/c${i}`, dev.subarray(i * CHUNK_SIZE, Math.min(size, (i + 1) * CHUNK_SIZE)));
+    } else {
+      const auth = await getDriveAuth(project);
+      if (!auth) throw new Error("Google Drive credentials are missing.");
+      const t0 = Date.now();
+      // Stops at the job's deadline; the parts stored so far are kept and the
+      // next run continues from there.
+      const body = await driveDownloadStream(
+        auth,
+        node.driveFileId,
+        first * CHUNK_SIZE,
+        AbortSignal.timeout(Math.max(30_000, deadline - Date.now()))
+      );
+      let index = first;
+      let pending: Buffer[] = [];
+      let pendingBytes = 0;
+      const flush = async (part: Buffer) => {
+        await blobSet(`${baseKey(node)}/c${index}`, part);
+        index++;
+      };
+      for await (const piece of body) {
+        pending.push(Buffer.from(piece));
+        pendingBytes += piece.length;
+        while (pendingBytes >= CHUNK_SIZE) {
+          const all = Buffer.concat(pending);
+          await flush(all.subarray(0, CHUNK_SIZE));
+          const rest = all.subarray(CHUNK_SIZE);
+          pending = rest.length ? [rest] : [];
+          pendingBytes = rest.length;
+        }
+      }
+      if (pendingBytes > 0) await flush(Buffer.concat(pending));
+      if (index < count) throw new Error(`Google Drive sent an incomplete file (${index} of ${count} parts).`);
+      console.log(`[mirror] copied ${node.driveFileId} (${size} B) in ${Date.now() - t0} ms`);
+    }
+  }
+  await blobSet(doneKey, Buffer.from("1"));
+  return "copied";
 }
 
 /**

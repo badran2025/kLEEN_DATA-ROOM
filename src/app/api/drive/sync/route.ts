@@ -8,6 +8,16 @@ import {
   syncProjectWithGoogleDrive,
 } from "@/lib/drive-sync";
 import { getDb, nowIso, uid } from "@/lib/db";
+import { readMirrorStatus, requestMirror } from "@/lib/mirror-job";
+
+/** Starts the background copy of Drive files after a sync; never fails the sync. */
+async function startMirror(projectId: string, req: NextRequest) {
+  try {
+    await requestMirror(projectId, req.nextUrl.origin);
+  } catch (err) {
+    console.error("[drive/sync] could not start the file copy job", err);
+  }
+}
 
 export async function GET() {
   const session = await getCurrentSession();
@@ -23,6 +33,7 @@ export async function GET() {
     lastSyncError: session.project.lastSyncError,
     autoSyncIntervalMin: session.project.autoSyncIntervalMin,
     syncingNow: isProjectSyncing(session.project.id),
+    mirror: session.isTrueAdmin ? await readMirrorStatus(session.project.id).catch(() => null) : null,
   });
 }
 
@@ -90,8 +101,14 @@ export async function POST(req: NextRequest) {
           name: `${session.user.firstName} ${session.user.lastName}`,
           email: session.user.email,
         });
+        await startMirror(session.project.id, req);
         return NextResponse.json({ ok: true, ...result });
       }
+      return NextResponse.json({ ok: true });
+    }
+
+    if (body.action === "mirror") {
+      await startMirror(session.project.id, req);
       return NextResponse.json({ ok: true });
     }
 
@@ -100,6 +117,7 @@ export async function POST(req: NextRequest) {
       name: `${session.user.firstName} ${session.user.lastName}`,
       email: session.user.email,
     });
+    await startMirror(session.project.id, req);
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Sync failed";
