@@ -589,7 +589,7 @@ export function KleenViewer({
 
         {/* Center Document Canvas */}
         <div
-          className={`relative flex-1 overflow-auto p-6 ${viewerLight ? "bg-[#242428]" : "bg-[#0E0E10]"}`}
+          className={`relative flex-1 overflow-auto p-3 ${viewerLight ? "bg-[#242428]" : "bg-[#0E0E10]"}`}
           onMouseMove={(e) => {
             if (fenceEnabled) {
               const rect = e.currentTarget.getBoundingClientRect();
@@ -642,25 +642,25 @@ export function KleenViewer({
               style={
                 wideKind
                   ? {
-                      width: docMeta?.kind === "xlsx" ? "min(100%, 1600px)" : "min(100%, 1000px)",
-                      height: "calc(100vh - 150px)",
+                      width: "100%",
+                      height: "calc(100vh - 110px)",
                       transform: `rotate(${rotation}deg)`,
                     }
                   : {
-                      width: `${Math.round((780 * zoom) / 100)}px`,
-                      minHeight: "980px",
+                      width: `${Math.max(30, zoom)}%`,
+                      height: "calc(100vh - 110px)",
                       transform: `rotate(${rotation}deg)`,
                     }
               }
             >
               {loadError ? (
-                <div className="flex h-[600px] flex-col items-center justify-center gap-3 text-zinc-500">
+                <div className="flex h-full flex-col items-center justify-center gap-3 text-zinc-500">
                   <ShieldAlert className="h-8 w-8 text-amber-500" />
                   <p className="text-sm">Preview unavailable for this item.</p>
                   <p className="max-w-md px-4 text-center text-xs text-zinc-400">{loadError}</p>
                 </div>
               ) : loadingDoc || !docMeta ? (
-                <div className="flex h-[800px] flex-col items-center justify-center gap-3 text-sm text-zinc-500">
+                <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-zinc-500">
                   <div className="h-7 w-7 animate-spin rounded-full border-2 border-zinc-300 border-t-[#0A84FF]" />
                   <span>{loadProgress !== null ? `Loading document… ${loadProgress}%` : "Opening document…"}</span>
                   {loadProgress !== null && (
@@ -676,15 +676,15 @@ export function KleenViewer({
               ) : docMeta.kind === "text" ? (
                 <pre
                   dir="auto"
-                  className="h-[980px] overflow-auto whitespace-pre-wrap p-8 font-mono text-[13px] text-zinc-800"
+                  className="h-full overflow-auto whitespace-pre-wrap p-8 font-mono text-[13px] text-zinc-800"
                   style={{ userSelect: "none" }}
                 >
                   {textContent}
                 </pre>
               ) : docMeta.kind === "image" ? (
-                <div className="flex min-h-[600px] items-center justify-center p-6">
+                <div className="flex h-full items-center justify-center p-6">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={docMeta.fileUrl} alt={node.name} className="max-h-[900px] max-w-full object-contain" draggable={false} />
+                  <img src={docMeta.fileUrl} alt={node.name} className="max-h-full max-w-full object-contain" draggable={false} />
                 </div>
               ) : (
                 <>
@@ -695,9 +695,9 @@ export function KleenViewer({
                     </div>
                   )}
                   <iframe
-                    src={`${pdfUrl || docMeta.fileUrl}#page=${currentPage}&toolbar=0&navpanes=0`}
+                    src={`${pdfUrl || docMeta.fileUrl}#page=${currentPage}&toolbar=0&navpanes=0&view=FitH`}
                     onLoad={() => setFrameLoading(false)}
-                    className="relative h-[980px] w-full border-0"
+                    className="relative h-full w-full border-0"
                     title={node.name}
                   />
                 </>
@@ -713,7 +713,7 @@ export function KleenViewer({
                     className={`grid h-full w-full ${
                       project.watermarkPosition === "corner"
                         ? "grid-cols-1 place-items-end p-8"
-                        : "grid-cols-2 gap-10 p-10"
+                        : "grid-cols-2 gap-16 p-12"
                     }`}
                   >
                     {(project.watermarkPosition === "corner" ? [0] : [0, 1, 2, 3, 4, 5]).map((slot) => (
@@ -728,7 +728,7 @@ export function KleenViewer({
                               : project.watermarkColor === "blue"
                                 ? "#007AFF"
                                 : "#52525B",
-                          fontSize: "12px",
+                          fontSize: "clamp(22px, 2.1vw, 34px)",
                         }}
                       >
                         {watermarkText.map((line, i) => (
@@ -801,7 +801,7 @@ export function KleenViewer({
                 onChange={(e) => setZoom(Number(e.target.value))}
                 className="rounded-lg bg-transparent px-1.5 py-1 text-xs font-medium tabular-nums text-white outline-none"
               >
-                {[75, 100, 125, 150, 175, 200].map((v) => (
+                {[50, 60, 75, 100, 125, 150, 175, 200].map((v) => (
                   <option key={v} value={v} className="bg-[#1C1C1E]">
                     {v}%
                   </option>
@@ -817,7 +817,7 @@ export function KleenViewer({
               </button>
               <button
                 type="button"
-                onClick={() => setZoom(115)}
+                onClick={() => setZoom(100)}
                 className="rounded-lg p-1.5 text-white/80 hover:bg-white/10"
                 title="Fit to width"
               >
@@ -825,7 +825,7 @@ export function KleenViewer({
               </button>
               <button
                 type="button"
-                onClick={() => setZoom(100)}
+                onClick={() => setZoom(60)}
                 className="rounded-lg p-1.5 text-white/80 hover:bg-white/10"
                 title="Fit to page"
               >
