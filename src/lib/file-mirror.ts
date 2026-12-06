@@ -16,7 +16,7 @@ import { driveDownloadRange, driveExport, driveJson, getDriveAuth, type DrivePro
 
 export const CHUNK_SIZE = 2 * 1024 * 1024;
 const MEMORY_CAP_BYTES = 160 * 1024 * 1024;
-const DRIVE_TIMEOUT_MS = 25_000;
+const DRIVE_TIMEOUT_MS = 15_000;
 
 export interface MirrorNode {
   driveFileId: string;
@@ -97,27 +97,74 @@ type BlobStore = {
 };
 let storePromise: Promise<BlobStore | null> | null = null;
 
+// Netlify Blobs is an optimisation and must never hold up a document. The
+// client library retries failed calls 5 times with 5 s pauses, so every call
+// is raced against a short timeout, and after a failure the mirror stops
+// using Blobs on this instance for a while (Drive is used directly).
+const BLOB_READ_TIMEOUT_MS = 2_500;
+const BLOB_WRITE_TIMEOUT_MS = 4_000;
+const BLOB_BACKOFF_MS = 10 * 60 * 1000;
+let blobsDisabledUntil = 0;
+let blobFailureLogged = false;
+
+function blobFailed(op: string, reason: unknown) {
+  blobsDisabledUntil = Date.now() + BLOB_BACKOFF_MS;
+  if (!blobFailureLogged) {
+    blobFailureLogged = true;
+    console.error(`[mirror] Netlify Blobs ${op} failed; using Google Drive directly for ${BLOB_BACKOFF_MS / 60000} min:`, reason);
+  }
+}
+
+/** fetch for the Blobs client: per-request timeout, and logs the first error status. */
+const blobFetch: typeof fetch = async (input, init) => {
+  const res = await fetch(input, { ...init, signal: AbortSignal.timeout(BLOB_WRITE_TIMEOUT_MS) });
+  if (!res.ok && res.status !== 404 && !blobFailureLogged) {
+    console.error(`[mirror] Netlify Blobs HTTP ${res.status} ${res.statusText}`);
+  }
+  return res;
+};
+
 function blobStore(): Promise<BlobStore | null> {
+  if (Date.now() < blobsDisabledUntil) return Promise.resolve(null);
   if (!storePromise) {
     storePromise = (async () => {
       try {
         const { getStore } = await import("@netlify/blobs");
-        return getStore({ name: "kleen-drive-mirror", consistency: "strong" }) as unknown as BlobStore;
-      } catch {
-        return null; // not running on Netlify (local dev) — memory cache only
+        return getStore({ name: "kleen-drive-mirror", fetch: blobFetch }) as unknown as BlobStore;
+      } catch (err) {
+        // Not running on Netlify (local dev), or Blobs not configured: memory cache only.
+        if (process.env.NETLIFY || process.env.NETLIFY_BLOBS_CONTEXT) blobFailed("setup", err);
+        return null;
       }
     })();
   }
   return storePromise;
 }
 
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(t);
+        reject(e);
+      }
+    );
+  });
+}
+
 async function blobGet(key: string): Promise<Buffer | null> {
   const store = await blobStore();
   if (!store) return null;
   try {
-    const ab = await store.get(key, { type: "arrayBuffer" });
+    const ab = await withTimeout(store.get(key, { type: "arrayBuffer" }), BLOB_READ_TIMEOUT_MS);
     return ab ? Buffer.from(ab) : null;
-  } catch {
+  } catch (err) {
+    blobFailed("read", err);
     return null;
   }
 }
@@ -126,8 +173,9 @@ async function blobHas(key: string): Promise<boolean> {
   const store = await blobStore();
   if (!store) return false;
   try {
-    return (await store.getMetadata(key)) !== null;
-  } catch {
+    return (await withTimeout(store.getMetadata(key), BLOB_READ_TIMEOUT_MS)) !== null;
+  } catch (err) {
+    blobFailed("metadata", err);
     return false;
   }
 }
@@ -137,9 +185,9 @@ async function blobSet(key: string, value: Buffer, metadata?: Record<string, unk
   if (!store) return;
   try {
     const ab = value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) as ArrayBuffer;
-    await store.set(key, ab, metadata ? { metadata } : undefined);
+    await withTimeout(store.set(key, ab, metadata ? { metadata } : undefined), BLOB_WRITE_TIMEOUT_MS);
   } catch (err) {
-    console.error("[mirror] blob write failed", key, err);
+    blobFailed("write", err);
   }
 }
 
@@ -179,9 +227,6 @@ async function readDevFile(node: MirrorNode): Promise<Buffer | null> {
 
 /** Whole-file sources that are not chunked from Drive: demo PDFs, Google exports, dev files. */
 async function wholeFile(project: DriveProjectAuth, node: MirrorNode): Promise<{ buf: Buffer; contentType: string } | null> {
-  const dev = await readDevFile(node);
-  if (dev) return { buf: dev, contentType: node.mimeType || "application/octet-stream" };
-
   if (isDemoNode(project, node)) {
     const key = `${baseKey(node)}/demo.pdf`;
     const buf = await once(key, async () => {
@@ -266,6 +311,13 @@ export async function getChunk(project: DriveProjectAuth, node: MirrorNode, inde
       memSet(key, stored);
       return stored;
     }
+    const dev = await readDevFile(node);
+    if (dev) {
+      const part = dev.subarray(start, end + 1);
+      memSet(key, part);
+      await blobSet(key, part);
+      return part;
+    }
     const auth = await getDriveAuth(project);
     if (!auth) throw new Error("Google Drive credentials are missing.");
     let buf: Buffer;
@@ -311,7 +363,7 @@ export async function readWholeFile(project: DriveProjectAuth, node: MirrorNode)
  * Pre-fetches the file into the mirror within a time budget. Returns true when
  * every chunk is cached. Safe to call repeatedly: finished chunks are skipped.
  */
-export async function warmFile(project: DriveProjectAuth, node: MirrorNode, budgetMs = 22_000): Promise<boolean> {
+export async function warmFile(project: DriveProjectAuth, node: MirrorNode, budgetMs = 10_000): Promise<boolean> {
   const deadline = Date.now() + budgetMs;
   const info = await getFileInfo(project, node);
   if (info.exported) return true;
@@ -330,7 +382,7 @@ export async function warmFile(project: DriveProjectAuth, node: MirrorNode, budg
       }
     }
   };
-  await Promise.all([worker(), worker(), worker()]);
+  await Promise.all([worker(), worker()]);
   return !failed && next >= count;
 }
 
@@ -351,8 +403,8 @@ export async function purgeMirror(driveFileIds: string[]): Promise<void> {
   if (!store) return;
   for (const prefix of prefixes) {
     try {
-      const { blobs } = await store.list({ prefix });
-      await Promise.all(blobs.map((b) => store.delete(b.key)));
+      const { blobs } = await withTimeout(store.list({ prefix }), BLOB_WRITE_TIMEOUT_MS);
+      await withTimeout(Promise.all(blobs.map((b) => store.delete(b.key))), BLOB_WRITE_TIMEOUT_MS);
     } catch (err) {
       console.error("[mirror] purge failed", prefix, err);
     }

@@ -99,6 +99,7 @@ export function KleenViewer({
 
   const [docMeta, setDocMeta] = useState<DocMeta | null>(null);
   const [fileData, setFileData] = useState<ArrayBuffer | null>(null);
+  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [loadProgress, setLoadProgress] = useState<number | null>(null);
   const [loadingDoc, setLoadingDoc] = useState(true);
   const [frameLoading, setFrameLoading] = useState(true);
@@ -121,6 +122,8 @@ export function KleenViewer({
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
+    let objectUrl: string | null = null;
+    setPdfUrl(null);
     logIdRef.current = null;
     setDocMeta(null);
     setFileData(null);
@@ -142,7 +145,7 @@ export function KleenViewer({
         if (meta.kind === "unsupported") {
           throw new Error("This file type can't be previewed here. Use Download to open it.");
         }
-        if (meta.kind === "docx" || meta.kind === "xlsx" || meta.kind === "text") {
+        if (meta.kind === "docx" || meta.kind === "xlsx" || meta.kind === "text" || meta.kind === "pdf") {
           const buf = await loadFileBytes(
             meta.fileUrl,
             meta.size,
@@ -152,6 +155,10 @@ export function KleenViewer({
           );
           if (!active) return;
           setFileData(buf);
+          if (meta.kind === "pdf") {
+            objectUrl = URL.createObjectURL(new Blob([buf], { type: "application/pdf" }));
+            setPdfUrl(objectUrl);
+          }
         }
         setLoadingDoc(false);
       } catch (e) {
@@ -176,6 +183,7 @@ export function KleenViewer({
       controller.abort();
       clearInterval(interval);
       clearTimeout(frameTimer);
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [node.id]);
 
@@ -687,7 +695,7 @@ export function KleenViewer({
                     </div>
                   )}
                   <iframe
-                    src={`${docMeta.fileUrl}#page=${currentPage}&toolbar=0&navpanes=0`}
+                    src={`${pdfUrl || docMeta.fileUrl}#page=${currentPage}&toolbar=0&navpanes=0`}
                     onLoad={() => setFrameLoading(false)}
                     className="relative h-[980px] w-full border-0"
                     title={node.name}

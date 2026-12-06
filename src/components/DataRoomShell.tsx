@@ -163,13 +163,6 @@ export function DataRoomShell({
     }
   }
 
-  // Keep the document mirror filled so files open from it, not from Drive.
-  useEffect(() => {
-    if (!isTrueAdmin) return;
-    const t = setTimeout(() => void mirrorAllDocuments(), 8000);
-    return () => clearTimeout(t);
-  }, [isTrueAdmin]);
-
   async function handleSignOut() {
     await fetch("/api/auth/logout", { method: "POST" });
     onSignedOut();
