@@ -131,7 +131,8 @@ export function DataRoomShell({
       if (!alive) return;
       const m = body?.mirror ?? null;
       setMirror(m);
-      if (m?.state === "running") timer = setTimeout(tick, 4000);
+      // Light polling while a copy runs: every 15 s, and only while the tab is visible.
+      if (m?.state === "running") timer = setTimeout(tick, document.visibilityState === "visible" ? 15000 : 60000);
     };
     // Right after a sync the job may not have reported yet: look again shortly.
     timer = setTimeout(tick, mirrorPoll ? 2500 : 0);

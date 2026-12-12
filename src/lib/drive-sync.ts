@@ -154,53 +154,6 @@ export function isProjectSyncing(projectId: string): boolean {
   return activeSyncMap.has(projectId);
 }
 
-const g = globalThis as typeof globalThis & { __kleenAutoSyncTimer?: NodeJS.Timeout };
-
-export function ensureAutoSyncDaemon() {
-  if (g.__kleenAutoSyncTimer) return;
-  g.__kleenAutoSyncTimer = setInterval(() => {
-    void runDueAutoSyncs();
-  }, 60_000);
-}
-
-export async function runDueAutoSyncs() {
-  try {
-    const db = await getDb();
-    const rows = (await db
-      .prepare(
-        `SELECT id, driveAuthMode, driveRootFolderId, lastSyncedAt, autoSyncIntervalMin
-         FROM projects
-         WHERE driveAuthMode != 'demo' AND driveRootFolderId IS NOT NULL AND driveRootFolderId != ''`
-      )
-      .all()) as Array<{
-      id: string;
-      driveAuthMode: string;
-      driveRootFolderId: string;
-      lastSyncedAt: string | null;
-      autoSyncIntervalMin: number | null;
-    }>;
-
-    const nowMs = Date.now();
-    for (const r of rows) {
-      if (activeSyncMap.has(r.id)) continue;
-      const intervalMs = Math.max(1, Number(r.autoSyncIntervalMin || 1)) * 60_000;
-      const lastMs = r.lastSyncedAt ? new Date(r.lastSyncedAt).getTime() : 0;
-      if (!lastMs || nowMs - lastMs >= intervalMs) {
-        const result = await syncProjectWithGoogleDrive(r.id).catch(() => null);
-        // Automatic syncs copy only when Drive actually had new or edited files.
-        if (result && "changedFiles" in result && Number(result.changedFiles) > 0) {
-          const { requestMirror } = await import("./mirror-job");
-          await requestMirror(r.id, process.env.URL || "").catch((err) =>
-            console.error("[auto-sync] could not start the file copy job", err)
-          );
-        }
-      }
-    }
-  } catch {
-    // Keep background daemon resilient
-  }
-}
-
 export async function syncProjectWithGoogleDrive(
   projectId: string,
   actor?: { id?: string; name: string; email: string }

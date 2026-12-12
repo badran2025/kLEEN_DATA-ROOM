@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth";
 import {
-  ensureAutoSyncDaemon,
   extractDriveFolderId,
   isProjectSyncing,
   rebuildProjectIndices,
@@ -22,7 +21,6 @@ async function startMirror(projectId: string, req: NextRequest) {
 export async function GET() {
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  ensureAutoSyncDaemon();
 
   return NextResponse.json({
     driveAuthMode: session.project.driveAuthMode,
