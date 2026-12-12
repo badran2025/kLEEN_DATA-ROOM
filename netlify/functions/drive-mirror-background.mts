@@ -11,6 +11,6 @@ export default async function driveMirrorBackground(req: Request) {
   if (!projectId || !verifyMirrorToken(projectId, String(body.token || ""))) {
     return new Response("Forbidden", { status: 403 });
   }
-  await runMirrorJob(projectId, { origin: new URL(req.url).origin });
+  await runMirrorJob(projectId, { origin: new URL(req.url).origin, background: true });
   return new Response("done");
 }

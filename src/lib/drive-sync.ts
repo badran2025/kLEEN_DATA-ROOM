@@ -186,7 +186,14 @@ export async function runDueAutoSyncs() {
       const intervalMs = Math.max(1, Number(r.autoSyncIntervalMin || 1)) * 60_000;
       const lastMs = r.lastSyncedAt ? new Date(r.lastSyncedAt).getTime() : 0;
       if (!lastMs || nowMs - lastMs >= intervalMs) {
-        await syncProjectWithGoogleDrive(r.id).catch(() => null);
+        const result = await syncProjectWithGoogleDrive(r.id).catch(() => null);
+        // Automatic syncs copy only when Drive actually had new or edited files.
+        if (result && "changedFiles" in result && Number(result.changedFiles) > 0) {
+          const { requestMirror } = await import("./mirror-job");
+          await requestMirror(r.id, process.env.URL || "").catch((err) =>
+            console.error("[auto-sync] could not start the file copy job", err)
+          );
+        }
       }
     }
   } catch {
@@ -378,6 +385,8 @@ async function runSyncProjectWithGoogleDrive(
     const existingByDriveId = new Map(existingRows.map((r) => [r.driveFileId, r]));
 
     let trashedCount = 0;
+    // New or edited files (not folders): these need copying into the mirror.
+    let changedFiles = 0;
     await db.transaction(async (tx) => {
       const insertNode = tx.prepare(`
         INSERT INTO drive_nodes (
@@ -399,6 +408,7 @@ async function runSyncProjectWithGoogleDrive(
       for (const item of discovered) {
         const prev = existingByDriveId.get(item.driveFileId);
         if (prev && !item.isFolder && prev.driveModifiedAt !== item.driveModifiedAt) mirrorPurge.push(item.driveFileId);
+        if (!item.isFolder && (!prev || prev.isTrashed || prev.driveModifiedAt !== item.driveModifiedAt)) changedFiles++;
         if (prev) {
           await updateNode.run(
             item.parentDriveId,
@@ -475,6 +485,7 @@ async function runSyncProjectWithGoogleDrive(
       mode: project.driveAuthMode,
       syncedCount: discovered.length,
       trashedCount,
+      changedFiles,
       project: mapProject(plain(updatedRow)),
     };
   } catch (err) {

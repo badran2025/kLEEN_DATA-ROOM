@@ -8,7 +8,7 @@ import {
   syncProjectWithGoogleDrive,
 } from "@/lib/drive-sync";
 import { getDb, nowIso, uid } from "@/lib/db";
-import { readMirrorStatus, requestMirror } from "@/lib/mirror-job";
+import { presentMirrorStatus, readMirrorStatus, requestMirror } from "@/lib/mirror-job";
 
 /** Starts the background copy of Drive files after a sync; never fails the sync. */
 async function startMirror(projectId: string, req: NextRequest) {
@@ -33,7 +33,11 @@ export async function GET() {
     lastSyncError: session.project.lastSyncError,
     autoSyncIntervalMin: session.project.autoSyncIntervalMin,
     syncingNow: isProjectSyncing(session.project.id),
-    mirror: session.isTrueAdmin ? await readMirrorStatus(session.project.id).catch(() => null) : null,
+    mirror: session.isTrueAdmin
+      ? await readMirrorStatus(session.project.id)
+          .then(presentMirrorStatus)
+          .catch(() => null)
+      : null,
   });
 }
 

@@ -39,6 +39,8 @@ export interface MirrorStatus {
   finishedAt?: number;
   total: number;
   done: number;
+  /** Of `done`: files actually downloaded from Drive in this pass (the rest were already copied). */
+  copied?: number;
   failed: number;
   current?: string;
   lastError?: string;
@@ -79,6 +81,14 @@ async function writeMirrorStatus(projectId: string, status: MirrorStatus) {
   await blobSet(statusKey(projectId), Buffer.from(JSON.stringify(status)));
 }
 
+/** A "running" status whose run stopped reporting (killed or timed out) reads as failed. */
+export function presentMirrorStatus(status: MirrorStatus): MirrorStatus {
+  if (status.state === "running" && !isLive(status)) {
+    return { ...status, state: "failed", failed: Math.max(1, status.failed), lastError: status.lastError || "The copy stopped before finishing." };
+  }
+  return status;
+}
+
 function isLive(status: MirrorStatus) {
   return status.state === "running" && !!status.heartbeatAt && Date.now() - status.heartbeatAt < HEARTBEAT_STALE_MS;
 }
@@ -96,12 +106,29 @@ export async function requestMirror(projectId: string, origin: string): Promise<
   await startMirrorRun(projectId, origin);
 }
 
+/**
+ * True when running on Netlify. `NETLIFY` is only set during the build, so
+ * the runtime is recognised by the variables Netlify gives functions.
+ */
+export function onNetlify() {
+  return Boolean(
+    process.env.NETLIFY ||
+      process.env.SITE_ID ||
+      process.env.DEPLOY_ID ||
+      process.env.NETLIFY_DEV ||
+      process.env.AWS_LAMBDA_FUNCTION_NAME ||
+      (globalThis as { Netlify?: unknown }).Netlify
+  );
+}
+
 async function startMirrorRun(projectId: string, origin: string) {
-  if (!process.env.NETLIFY) {
+  if (!onNetlify()) {
+    // Local development only: there is no background function, run here.
     void runMirrorJob(projectId, { origin }).catch((err) => console.error("[mirror-job] failed", err));
     return;
   }
   const base = process.env.URL || origin;
+  console.log(`[mirror-job] starting background run for ${projectId} via ${base}${MIRROR_FUNCTION_PATH}`);
   const res = await fetch(`${base}${MIRROR_FUNCTION_PATH}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -134,7 +161,7 @@ async function loadFiles(projectId: string): Promise<MirrorNode[]> {
 
 /** Copies one file and prepares its preview. */
 export async function prepareFile(project: DriveProjectAuth, node: MirrorNode, deadline?: number) {
-  await mirrorFile(project, node, deadline);
+  const result = await mirrorFile(project, node, deadline);
   if (isXlsxNode(node) && !isDemoNode(project, node) && node.sizeBytes <= PREVIEW_MAX_BYTES) {
     const { hasWorkbookPreview } = await import("./xlsx-preview");
     if (!(await hasWorkbookPreview(node))) {
@@ -142,13 +169,16 @@ export async function prepareFile(project: DriveProjectAuth, node: MirrorNode, d
       await storeWorkbookPreview(node, buffer);
     }
   }
+  return result;
 }
 
 export async function runMirrorJob(
   projectId: string,
-  opts: { origin: string; budgetMs?: number }
+  opts: { origin: string; budgetMs?: number; background?: boolean }
 ): Promise<void> {
-  enableBackgroundMode();
+  // Long timeouts only inside the background function, never in the site's
+  // request handler where people are waiting.
+  if (opts.background) enableBackgroundMode();
   const deadline = Date.now() + (opts.budgetMs ?? DEFAULT_BUDGET_MS);
   const project = await loadProject(projectId);
   if (!project) return;
@@ -165,6 +195,7 @@ export async function runMirrorJob(
       const files = await loadFiles(projectId);
       status.total = files.length;
       status.done = 0;
+      status.copied = 0;
       status.failed = 0;
       for (const node of files) {
         if (Date.now() > deadline) {
@@ -178,7 +209,7 @@ export async function runMirrorJob(
         status.heartbeatAt = Date.now();
         await writeMirrorStatus(projectId, status).catch(() => undefined);
         try {
-          await prepareFile(project, node, deadline);
+          if ((await prepareFile(project, node, deadline)) === "copied") status.copied = (status.copied || 0) + 1;
           status.done++;
         } catch (err) {
           if (Date.now() >= deadline - 1000) {
