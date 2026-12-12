@@ -44,6 +44,8 @@ export interface MirrorStatus {
   failed: number;
   current?: string;
   lastError?: string;
+  /** Set when the run stopped reporting before it finished (killed, timed out or replaced). */
+  stopped?: boolean;
 }
 
 function secret() {
@@ -84,7 +86,7 @@ async function writeMirrorStatus(projectId: string, status: MirrorStatus) {
 /** A "running" status whose run stopped reporting (killed or timed out) reads as failed. */
 export function presentMirrorStatus(status: MirrorStatus): MirrorStatus {
   if (status.state === "running" && !isLive(status)) {
-    return { ...status, state: "failed", failed: Math.max(1, status.failed), lastError: status.lastError || "The copy stopped before finishing." };
+    return { ...status, state: "failed", stopped: true, lastError: "The copy stopped before finishing." };
   }
   return status;
 }
@@ -185,8 +187,9 @@ export async function runMirrorJob(
 
   const runId = randomUUID();
   let status = await readMirrorStatus(projectId);
-  if (isLive(status) && status.runId) return; // another run is active and will pick up the request
-  status = { ...status, state: "running", runId, startedAt: Date.now(), heartbeatAt: Date.now(), lastError: undefined };
+  // This run takes over: an older run that is still alive (for example in an
+  // instance from a previous deploy) sees the new runId and stops.
+  status = { ...status, state: "running", runId, startedAt: Date.now(), heartbeatAt: Date.now(), lastError: undefined, stopped: undefined };
   await writeMirrorStatus(projectId, status);
 
   try {
@@ -205,6 +208,9 @@ export async function runMirrorJob(
           await startMirrorRun(projectId, opts.origin);
           return;
         }
+        const latestRun = await readMirrorStatus(projectId);
+        if (latestRun.runId && latestRun.runId !== runId) return; // replaced by a newer run
+        status.requestedAt = Math.max(status.requestedAt || 0, latestRun.requestedAt || 0);
         status.current = node.name;
         status.heartbeatAt = Date.now();
         await writeMirrorStatus(projectId, status).catch(() => undefined);
@@ -225,6 +231,7 @@ export async function runMirrorJob(
         }
       }
       const latest = await readMirrorStatus(projectId);
+      if (latest.runId && latest.runId !== runId) return; // replaced by a newer run
       if ((latest.requestedAt || 0) > passStart) {
         status.requestedAt = latest.requestedAt;
         continue; // a sync happened during this pass

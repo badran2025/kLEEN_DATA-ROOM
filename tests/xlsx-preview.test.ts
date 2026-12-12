@@ -60,7 +60,7 @@ describe("mirror job status and runtime", () => {
     expect(presentMirrorStatus({ ...base, state: "running", heartbeatAt: Date.now() }).state).toBe("running");
     const stale = presentMirrorStatus({ ...base, state: "running", heartbeatAt: Date.now() - 10 * 60 * 1000 });
     expect(stale.state).toBe("failed");
-    expect(stale.failed).toBeGreaterThan(0);
+    expect(stale.stopped).toBe(true);
     expect(presentMirrorStatus({ ...base, state: "idle" }).state).toBe("idle");
   });
 

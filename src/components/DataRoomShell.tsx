@@ -118,6 +118,7 @@ export function DataRoomShell({
     copied?: number;
     failed: number;
     lastError?: string;
+    stopped?: boolean;
   } | null>(null);
   const [mirrorPoll, setMirrorPoll] = useState(0);
 
@@ -469,7 +470,7 @@ export function DataRoomShell({
                   {mirror.copied ? <span className="opacity-70">· {mirror.copied} new</span> : null}
                 </span>
               )}
-              {isTrueAdmin && mirror && mirror.state === "failed" && mirror.failed > 0 && (
+              {isTrueAdmin && mirror && mirror.state === "failed" && (
                 <button
                   type="button"
                   onClick={async () => {
@@ -483,7 +484,11 @@ export function DataRoomShell({
                   className="hidden rounded-full bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-600 md:inline"
                   title={`${mirror.lastError || ""}\nClick to retry.`}
                 >
-                  {mirror.failed} file{mirror.failed === 1 ? "" : "s"} not prepared · Retry
+                  {mirror.stopped
+                    ? `Copy stopped at ${mirror.done}/${mirror.total} · Continue`
+                    : mirror.failed > 0
+                      ? `${mirror.failed} file${mirror.failed === 1 ? "" : "s"} not prepared · Retry`
+                      : "Copy failed · Retry"}
                 </button>
               )}
 
