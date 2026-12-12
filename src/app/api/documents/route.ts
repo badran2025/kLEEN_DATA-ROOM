@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth";
 import { getDb, nowIso, plain, uid } from "@/lib/db";
-import { ensureAutoSyncDaemon, isProjectSyncing, syncProjectWithGoogleDrive } from "@/lib/drive-sync";
+import { isProjectSyncing } from "@/lib/drive-sync";
 import { compareDotIndex } from "@/lib/format";
 import { canAccessNode, resolveEffectivePermission } from "@/lib/permissions";
 
@@ -9,24 +9,9 @@ export async function GET() {
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  ensureAutoSyncDaemon();
+  // Drive is synced only when an administrator presses the sync button
+  // (automatic syncs used up the Netlify function allowance).
   const db = await getDb();
-
-  if (session.project.driveAuthMode !== "demo" && session.project.driveRootFolderId) {
-    const realCount = (await db
-      .prepare(
-        "SELECT COUNT(*) as c FROM drive_nodes WHERE projectId = ? AND isTrashed = 0 AND driveFileId NOT LIKE 'demo-%'"
-      )
-      .get(session.project.id)) as { c: number };
-    const lastMs = session.project.lastSyncedAt ? new Date(session.project.lastSyncedAt).getTime() : 0;
-    const staleMs = Date.now() - lastMs;
-
-    if (Number(realCount?.c || 0) === 0 || session.project.lastSyncStatus === "error") {
-      await syncProjectWithGoogleDrive(session.project.id).catch(() => null);
-    } else if (staleMs > 60_000 && !isProjectSyncing(session.project.id)) {
-      void syncProjectWithGoogleDrive(session.project.id).catch(() => null);
-    }
-  }
 
   const rawNodes = (await db
     .prepare("SELECT * FROM drive_nodes WHERE projectId = ? AND isTrashed = 0")

@@ -154,46 +154,6 @@ export function isProjectSyncing(projectId: string): boolean {
   return activeSyncMap.has(projectId);
 }
 
-const g = globalThis as typeof globalThis & { __kleenAutoSyncTimer?: NodeJS.Timeout };
-
-export function ensureAutoSyncDaemon() {
-  if (g.__kleenAutoSyncTimer) return;
-  g.__kleenAutoSyncTimer = setInterval(() => {
-    void runDueAutoSyncs();
-  }, 60_000);
-}
-
-export async function runDueAutoSyncs() {
-  try {
-    const db = await getDb();
-    const rows = (await db
-      .prepare(
-        `SELECT id, driveAuthMode, driveRootFolderId, lastSyncedAt, autoSyncIntervalMin
-         FROM projects
-         WHERE driveAuthMode != 'demo' AND driveRootFolderId IS NOT NULL AND driveRootFolderId != ''`
-      )
-      .all()) as Array<{
-      id: string;
-      driveAuthMode: string;
-      driveRootFolderId: string;
-      lastSyncedAt: string | null;
-      autoSyncIntervalMin: number | null;
-    }>;
-
-    const nowMs = Date.now();
-    for (const r of rows) {
-      if (activeSyncMap.has(r.id)) continue;
-      const intervalMs = Math.max(1, Number(r.autoSyncIntervalMin || 1)) * 60_000;
-      const lastMs = r.lastSyncedAt ? new Date(r.lastSyncedAt).getTime() : 0;
-      if (!lastMs || nowMs - lastMs >= intervalMs) {
-        await syncProjectWithGoogleDrive(r.id).catch(() => null);
-      }
-    }
-  } catch {
-    // Keep background daemon resilient
-  }
-}
-
 export async function syncProjectWithGoogleDrive(
   projectId: string,
   actor?: { id?: string; name: string; email: string }
@@ -378,6 +338,8 @@ async function runSyncProjectWithGoogleDrive(
     const existingByDriveId = new Map(existingRows.map((r) => [r.driveFileId, r]));
 
     let trashedCount = 0;
+    // New or edited files (not folders): these need copying into the mirror.
+    let changedFiles = 0;
     await db.transaction(async (tx) => {
       const insertNode = tx.prepare(`
         INSERT INTO drive_nodes (
@@ -399,6 +361,7 @@ async function runSyncProjectWithGoogleDrive(
       for (const item of discovered) {
         const prev = existingByDriveId.get(item.driveFileId);
         if (prev && !item.isFolder && prev.driveModifiedAt !== item.driveModifiedAt) mirrorPurge.push(item.driveFileId);
+        if (!item.isFolder && (!prev || prev.isTrashed || prev.driveModifiedAt !== item.driveModifiedAt)) changedFiles++;
         if (prev) {
           await updateNode.run(
             item.parentDriveId,
@@ -475,6 +438,7 @@ async function runSyncProjectWithGoogleDrive(
       mode: project.driveAuthMode,
       syncedCount: discovered.length,
       trashedCount,
+      changedFiles,
       project: mapProject(plain(updatedRow)),
     };
   } catch (err) {

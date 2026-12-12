@@ -2,7 +2,7 @@ import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
 import { buildSheetModel, listSheets, type SheetModel } from "../src/lib/xlsx-model";
 import { buildWorkbookPreview } from "../src/lib/xlsx-preview";
-import { signMirrorToken, verifyMirrorToken } from "../src/lib/mirror-job";
+import { onNetlify, presentMirrorStatus, signMirrorToken, verifyMirrorToken } from "../src/lib/mirror-job";
 
 async function sampleWorkbook() {
   const wb = new ExcelJS.Workbook();
@@ -51,5 +51,25 @@ describe("mirror job token", () => {
     expect(verifyMirrorToken("prj_1", token.replace(/.$/, (c) => (c === "0" ? "1" : "0")))).toBe(false);
     expect(verifyMirrorToken("prj_1", signMirrorToken("prj_1", Date.now() - 10 * 60 * 1000))).toBe(false);
     expect(verifyMirrorToken("prj_1", "")).toBe(false);
+  });
+});
+
+describe("mirror job status and runtime", () => {
+  it("shows a run that stopped reporting as failed so it can be retried", () => {
+    const base = { total: 10, done: 4, failed: 0 };
+    expect(presentMirrorStatus({ ...base, state: "running", heartbeatAt: Date.now() }).state).toBe("running");
+    const stale = presentMirrorStatus({ ...base, state: "running", heartbeatAt: Date.now() - 10 * 60 * 1000 });
+    expect(stale.state).toBe("failed");
+    expect(stale.failed).toBeGreaterThan(0);
+    expect(presentMirrorStatus({ ...base, state: "idle" }).state).toBe("idle");
+  });
+
+  it("recognises the Netlify function runtime, where NETLIFY itself is not set", () => {
+    const saved = { ...process.env };
+    for (const k of ["NETLIFY", "SITE_ID", "DEPLOY_ID", "NETLIFY_DEV", "AWS_LAMBDA_FUNCTION_NAME"]) delete process.env[k];
+    expect(onNetlify()).toBe(false);
+    process.env.SITE_ID = "abc";
+    expect(onNetlify()).toBe(true);
+    process.env = saved;
   });
 });

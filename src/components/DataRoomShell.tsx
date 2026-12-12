@@ -115,6 +115,7 @@ export function DataRoomShell({
     state: "idle" | "running" | "failed";
     total: number;
     done: number;
+    copied?: number;
     failed: number;
     lastError?: string;
   } | null>(null);
@@ -130,7 +131,8 @@ export function DataRoomShell({
       if (!alive) return;
       const m = body?.mirror ?? null;
       setMirror(m);
-      if (m?.state === "running") timer = setTimeout(tick, 4000);
+      // Light polling while a copy runs: every 15 s, and only while the tab is visible.
+      if (m?.state === "running") timer = setTimeout(tick, document.visibilityState === "visible" ? 15000 : 60000);
     };
     // Right after a sync the job may not have reported yet: look again shortly.
     timer = setTimeout(tick, mirrorPoll ? 2500 : 0);
@@ -460,10 +462,11 @@ export function DataRoomShell({
               {isTrueAdmin && mirror && mirror.state === "running" && (
                 <span
                   className="hidden items-center gap-1.5 rounded-full bg-[#007AFF]/10 px-2.5 py-1 text-[11px] font-medium text-[#007AFF] md:flex"
-                  title="Files are being copied from Google Drive so they open instantly"
+                  title={`Checking every file and copying only new or edited ones from Google Drive, so they open instantly. Files already copied are skipped.\n${mirror.copied || 0} copied so far.`}
                 >
                   <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#007AFF]" />
                   Preparing files {mirror.done}/{mirror.total}
+                  {mirror.copied ? <span className="opacity-70">· {mirror.copied} new</span> : null}
                 </span>
               )}
               {isTrueAdmin && mirror && mirror.state === "failed" && mirror.failed > 0 && (

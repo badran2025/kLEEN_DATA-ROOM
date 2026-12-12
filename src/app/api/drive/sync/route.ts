@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth";
 import {
-  ensureAutoSyncDaemon,
   extractDriveFolderId,
   isProjectSyncing,
   rebuildProjectIndices,
   syncProjectWithGoogleDrive,
 } from "@/lib/drive-sync";
 import { getDb, nowIso, uid } from "@/lib/db";
-import { readMirrorStatus, requestMirror } from "@/lib/mirror-job";
+import { presentMirrorStatus, readMirrorStatus, requestMirror } from "@/lib/mirror-job";
 
 /** Starts the background copy of Drive files after a sync; never fails the sync. */
 async function startMirror(projectId: string, req: NextRequest) {
@@ -22,7 +21,6 @@ async function startMirror(projectId: string, req: NextRequest) {
 export async function GET() {
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  ensureAutoSyncDaemon();
 
   return NextResponse.json({
     driveAuthMode: session.project.driveAuthMode,
@@ -33,7 +31,11 @@ export async function GET() {
     lastSyncError: session.project.lastSyncError,
     autoSyncIntervalMin: session.project.autoSyncIntervalMin,
     syncingNow: isProjectSyncing(session.project.id),
-    mirror: session.isTrueAdmin ? await readMirrorStatus(session.project.id).catch(() => null) : null,
+    mirror: session.isTrueAdmin
+      ? await readMirrorStatus(session.project.id)
+          .then(presentMirrorStatus)
+          .catch(() => null)
+      : null,
   });
 }
 
